@@ -41,7 +41,6 @@ describe('Resume Editor, Live Preview, and 10 Templates', () => {
         id: 'u1',
         name: 'Samir Rao',
         email: 'samir@test.com',
-        emailVerified: true,
         profile: {},
         preferences: {},
       },

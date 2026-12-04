@@ -8,7 +8,6 @@
 | `name` | String | Required, trimmed, 2–100 chars |
 | `email` | String | Required, unique, lowercase, trimmed, validated email |
 | `passwordHash` | String | Required, `select: false`, bcrypt hash |
-| `emailVerified` | Boolean | Default `false` |
 | `profile` | Subdocument | `avatarUrl`, `headline`, `defaultCareerCategory`, `phone`, `location`, `linkedin`, `github`, `website` |
 | `preferences` | Subdocument | `emailNotifications` (bool), `productUpdates` (bool), `atsReminders` (bool), `defaultTemplateId` (string), `compactPreview` (bool) |
 | `createdAt` | Date | Managed by Mongoose `timestamps: true` |
@@ -51,27 +50,7 @@
 
 ---
 
-## 3. `otps` Collection (`Otp`)
-
-| Field | Type | Constraints / Notes |
-|---|---|---|
-| `_id` | ObjectId | Primary key |
-| `userId` | ObjectId | Ref `User`, required, indexed |
-| `hashedOtp` | String | Required, bcrypt hash of 6-digit OTP |
-| `purpose` | String | Required, enum `['email_verification', 'password_reset']` |
-| `attempts` | Number | Default `0`, max `5` |
-| `lastSentAt` | Date | Default `Date.now` (enforces 60s resend cooldown) |
-| `usedAt` | Date | Nullable; prevents replay |
-| `expiresAt` | Date | Required, TTL index (`expireAfterSeconds: 0`) |
-| `createdAt` | Date | Default `Date.now` |
-
-**Indexes:**
-- `{ userId: 1, purpose: 1 }`
-- `{ expiresAt: 1 }` (`expireAfterSeconds: 0`)
-
----
-
-## 4. `sessions` Collection (`Session`)
+## 3. `sessions` Collection (`Session`)
 
 | Field | Type | Constraints / Notes |
 |---|---|---|
@@ -92,7 +71,7 @@
 
 ---
 
-## 5. `activities` Collection (`Activity`)
+## 4. `activities` Collection (`Activity`)
 
 | Field | Type | Constraints / Notes |
 |---|---|---|

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Calendar, CheckCircle2, Mail, Save } from 'lucide-react';
+import { Calendar, Mail, Save } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout.jsx';
 import { Input } from '../../components/ui/Input.jsx';
 import { Button } from '../../components/ui/Button.jsx';
@@ -121,12 +121,6 @@ export function ProfilePage() {
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2.5">
                 <h2 className="text-xl font-bold text-white">{userRecord?.name}</h2>
-                {userRecord?.emailVerified && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Verified
-                  </span>
-                )}
               </div>
               <p className="text-sm text-slate-300 flex items-center gap-2">
                 <Mail className="h-4 w-4 text-[#20D9F2]" />

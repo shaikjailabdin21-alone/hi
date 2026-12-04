@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Link, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Link } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext.jsx';
 import { AuthProvider } from './context/AuthContext.jsx';
 import { ToastProvider } from './context/ToastContext.jsx';
@@ -7,8 +7,6 @@ import { ProtectedRoute } from './routes/ProtectedRoute.jsx';
 import { LandingPage } from './pages/landing/LandingPage.jsx';
 import { LoginPage } from './pages/auth/LoginPage.jsx';
 import { SignupPage } from './pages/auth/SignupPage.jsx';
-import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage.jsx';
-import { ResetPasswordPage } from './pages/auth/ResetPasswordPage.jsx';
 import { OnboardingPage } from './pages/onboarding/OnboardingPage.jsx';
 import { DashboardOverviewPage } from './pages/dashboard/DashboardOverviewPage.jsx';
 import { MyResumesPage } from './pages/dashboard/MyResumesPage.jsx';
@@ -44,9 +42,6 @@ export function AppRoutes() {
       <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/signup" element={<SignupPage />} />
-      <Route path="/verify-otp" element={<Navigate to="/login" replace />} />
-      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/templates" element={<TemplatesPage />} />
 
       <Route

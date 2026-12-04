@@ -47,10 +47,6 @@ const userSchema = new mongoose.Schema(
       required: true,
       select: false,
     },
-    emailVerified: {
-      type: Boolean,
-      default: true,
-    },
     profile: {
       type: userProfileSchema,
       default: () => ({}),
@@ -70,7 +66,6 @@ userSchema.methods.toSafeDTO = function toSafeDTO() {
     id: this._id.toString(),
     name: this.name,
     email: this.email,
-    emailVerified: this.emailVerified,
     profile: this.profile || {},
     preferences: this.preferences || {},
     createdAt: this.createdAt,

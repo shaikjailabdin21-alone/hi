@@ -108,12 +108,6 @@ export function LoginPage() {
             />
             Remember me for 30 days
           </label>
-          <Link
-            to="/forgot-password"
-            className="font-semibold text-[#20D9F2] hover:underline"
-          >
-            Forgot password?
-          </Link>
         </div>
 
         <Button type="submit" loading={submitting} className="w-full">

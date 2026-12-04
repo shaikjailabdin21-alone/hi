@@ -34,8 +34,8 @@ export function generateRefreshToken(userId, sessionId, rememberMe = false) {
 }
 
 function resolveCookiePolicy() {
-  const isProd = process.env.NODE_ENV === 'production' || env.isProduction;
-  const rawSameSite = (process.env.COOKIE_SAME_SITE || env.cookieSameSite || '')
+  const isProd = (process.env.NODE_ENV || env.nodeEnv) === 'production';
+  const rawSameSite = (process.env.COOKIE_SAME_SITE || '')
     .trim()
     .toLowerCase();
   const sameSite = ['lax', 'strict', 'none'].includes(rawSameSite)
@@ -44,7 +44,7 @@ function resolveCookiePolicy() {
       ? 'none'
       : 'lax';
 
-  const rawSecure = process.env.COOKIE_SECURE ?? env.cookieSecure;
+  const rawSecure = process.env.COOKIE_SECURE;
   const secure =
     rawSecure !== undefined && rawSecure !== ''
       ? String(rawSecure).toLowerCase() === 'true' || sameSite === 'none'
@@ -57,7 +57,7 @@ export function getRefreshCookieOptions(rememberMe = false) {
   const days = rememberMe ? env.jwtRememberMeDays : env.jwtRefreshExpiresDays;
   const maxAge = days * 24 * 60 * 60 * 1000;
   const { sameSite, secure } = resolveCookiePolicy();
-  const domain = process.env.COOKIE_DOMAIN || env.cookieDomain;
+  const domain = process.env.COOKIE_DOMAIN || undefined;
 
   return {
     httpOnly: true,
@@ -71,7 +71,7 @@ export function getRefreshCookieOptions(rememberMe = false) {
 
 export function getClearCookieOptions() {
   const { sameSite, secure } = resolveCookiePolicy();
-  const domain = process.env.COOKIE_DOMAIN || env.cookieDomain;
+  const domain = process.env.COOKIE_DOMAIN || undefined;
 
   return {
     httpOnly: true,

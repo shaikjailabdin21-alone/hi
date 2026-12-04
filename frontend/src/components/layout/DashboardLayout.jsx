@@ -228,7 +228,7 @@ export function DashboardLayout({
                   </div>
                   {notifications.length === 0 ? (
                     <p className="text-xs text-slate-400 py-3 text-center">
-                      Email verified & account synced. Create or edit a resume to see updates here.
+                      Account synced. Create or edit a resume to see updates here.
                     </p>
                   ) : (
                     <ul className="space-y-2 max-h-56 overflow-y-auto">

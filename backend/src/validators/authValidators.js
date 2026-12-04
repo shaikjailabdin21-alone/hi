@@ -27,40 +27,8 @@ export const registerSchema = z
     path: ['confirmPassword'],
   });
 
-export const verifyOtpSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Valid email is required'),
-  otp: z
-    .string()
-    .trim()
-    .regex(/^\d{6}$/, 'Verification code must be 6 digits'),
-});
-
-export const resendOtpSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Valid email is required'),
-  purpose: z.enum(['email_verification', 'password_reset']).default('email_verification'),
-});
-
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email('Valid email is required'),
   password: z.string().min(1, 'Password is required'),
   rememberMe: z.boolean().optional().default(false),
 });
-
-export const forgotPasswordSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Valid email is required'),
-});
-
-export const resetPasswordSchema = z
-  .object({
-    email: z.string().trim().toLowerCase().email('Valid email is required'),
-    otp: z
-      .string()
-      .trim()
-      .regex(/^\d{6}$/, 'Reset code must be 6 digits'),
-    newPassword: passwordSchema,
-    confirmPassword: z.string(),
-  })
-  .refine((data) => data.newPassword === data.confirmPassword, {
-    message: 'Passwords do not match',
-    path: ['confirmPassword'],
-  });

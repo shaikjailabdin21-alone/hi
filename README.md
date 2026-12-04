@@ -10,7 +10,7 @@ Fullness Labs is a dedicated, full-stack **AI-powered Resume Builder SaaS** desi
 
 - **Landing Experience**: Deep Navy (`#101A35`), Dark Purple (`#7548F5`), and Electric Cyan (`#20D9F2`) theme with an interactive live resume preview mockup, 21 career tracks, template gallery, AI capabilities overview, and FAQ.
 - **Real Authentication & Account Security**:
-  - Signup, Login (`Remember me`), Email OTP Verification (6-digit hashed OTP with 60s resend cooldown & 5-attempt limit), Forgot Password, Reset Password, and Profile/Settings management.
+  - Signup, Login (`Remember me`), and Profile/Settings management (including authenticated password changes).
   - Passwords hashed with `bcryptjs`; JWT Access Tokens paired with rotating HTTP-only Refresh Token cookies persisted as SHA-256 hashes in MongoDB `Session` records (with token reuse detection).
 - **21 Career Categories Onboarding**: Tailored workflows for Students, Freshers, Experienced Professionals, Software / Frontend / Backend / Full Stack Developers, Data Analysts, Data Scientists, AI/ML Engineers, Teachers, Professors, Mechanical / Civil / Electrical Engineers, Business Analysts, Marketing, HR, Finance, Managers, and Custom Resumes.
 - **10 Live Rendering Resume Templates**: `Modern Professional`, `Minimal`, `Corporate`, `Creative`, `Executive`, `Student`, `Fresher`, `Technical`, `Academic`, and `ATS-Friendly`. Switch templates anytime while preserving all entered resume content.
@@ -43,7 +43,7 @@ fullness-labs/
 ```bash
 cd backend
 cp .env.example .env
-# Edit backend/.env with MongoDB URI, JWT secrets, and optional SMTP / AI API keys
+# Edit backend/.env with MongoDB URI, JWT secrets, and optional AI API keys
 npm install
 npm run dev
 ```

@@ -6,7 +6,7 @@
 
 Core capabilities:
 - Authenticated multi-resume management in MongoDB
-- Email + password authentication with hashed OTP verification, password reset, and rotating HTTP-only refresh token sessions
+- Email + password authentication with rotating HTTP-only refresh token sessions
 - 21 career-specific resume categories with tailored form schemas and recommendations
 - 10+ live React resume rendering templates (plus matching multi-page A4 vector PDF export)
 - Split-screen live A4 resume editor with zoom, multi-page navigation, print preview, and mobile edit/preview toggle
@@ -31,15 +31,15 @@ Core capabilities:
 |                     Backend API (Node.js + Express)               |
 |  - Security Layer: Helmet, CORS w/ Credentials, Rate Limiting     |
 |  - Validation Layer: Zod request schemas & input sanitization     |
-|  - Auth Layer: JWT Access + Rotating Refresh Cookie + Bcrypt OTP  |
-|  - Domain Services: Auth, User, Resume, Template, AI, ATS, Email  |
+|  - Auth Layer: JWT Access + Rotating Refresh Cookie                  |
+|  - Domain Services: Auth, User, Resume, Template, AI, ATS         |
 +---------------------------------+---------------------------------+
                                   |
               +-------------------+-------------------+
               v                                       v
 +---------------------------+           +---------------------------+
 |    MongoDB + Mongoose     |           |   AI Provider / Engine    |
-|  - Users, Sessions, Otps  |           |  - Gemini / OpenAI (env)  |
+|  - Users, Sessions        |           |  - Gemini / OpenAI (env)  |
 |  - Resumes, Activities    |           |  - Honest NLP Fallback    |
 +---------------------------+           +---------------------------+
 ```
@@ -49,7 +49,7 @@ Core capabilities:
 ## 3. Repository Directory Structure
 
 - `frontend/`: Single-page React application (Vite, React Router, Tailwind CSS, Lucide icons, jsPDF). Never embeds backend secrets or AI provider keys.
-- `backend/`: Express REST API server, Mongoose schemas, Zod validators, rate limiters, email transport, AI/ATS services, and automated Vitest/Supertest suites.
+- `backend/`: Express REST API server, Mongoose schemas, Zod validators, rate limiters, AI/ATS services, and automated Vitest/Supertest suites.
 - `docs/`: Architecture, database schema, API specification, and deployment manuals.
 
 ---
@@ -63,14 +63,10 @@ Core capabilities:
    - Refresh tokens are SHA-256 hashed before persistence in the `Session` collection.
    - **Token Rotation & Reuse Detection**: Every `/api/auth/refresh` call revokes the old session token and issues a new pair. Presenting a previously revoked refresh token invalidates all active sessions for that user.
 3. **Frontend Refresh Guard**: A single in-flight refresh promise prevents concurrent 401 responses from triggering multiple refresh calls or infinite retry loops.
-4. **OTP Verification & Resend Cooldown**:
-   - 6-digit cryptographically random OTP (`crypto.randomInt(100000, 1000000)`).
-   - Hashed via `bcryptjs` before saving to the `Otp` collection.
-   - Enforced 60-second resend cooldown (`lastSentAt`), 10-minute expiration (`expiresAt` with MongoDB TTL index), and max 5 verification attempts per OTP.
-5. **Authorization & Ownership**:
+4. **Authorization & Ownership**:
    - Every `/api/resumes/*` route validates MongoDB ObjectId format and verifies `resume.userId.equals(req.user._id)`, returning `403`/`404` on cross-user access attempts.
-6. **Rate Limiting & Hardening**:
-   - Dedicated rate limits on `/api/auth/login`, `/api/auth/register`, `/api/auth/verify-otp`, `/api/auth/resend-otp`, `/api/auth/forgot-password`, and `/api/ai/*`.
+5. **Rate Limiting & Hardening**:
+   - Dedicated rate limits on `/api/auth/login`, `/api/auth/register`, and `/api/ai/*`.
    - `helmet` security headers, JSON payload size limits, and MongoDB query/key sanitization (`$` / `.` stripping) against NoSQL injection.
 
 ---

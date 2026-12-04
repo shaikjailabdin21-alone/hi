@@ -35,13 +35,6 @@ export const authLimiter = createLimiter({
   message: 'Too many authentication attempts. Please try again in 15 minutes.',
 });
 
-export const otpLimiter = createLimiter({
-  windowMs: 15 * 60 * 1000,
-  max: 15,
-  code: 'OTP_RATE_LIMITED',
-  message: 'Too many OTP requests. Please wait before trying again.',
-});
-
 export const aiLimiter = createLimiter({
   windowMs: 10 * 60 * 1000,
   max: 60,

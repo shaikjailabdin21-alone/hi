@@ -31,12 +31,8 @@ Error:
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `POST` | `/api/auth/register` | Public | Register account, hash password, issue hashed email OTP |
-| `POST` | `/api/auth/verify-otp` | Public | Verify 6-digit email OTP (`email_verification`), activate & issue tokens |
-| `POST` | `/api/auth/resend-otp` | Public | Re-issue OTP respecting 60s cooldown |
+| `POST` | `/api/auth/register` | Public | Register account, hash password, return accessToken & set refresh cookie |
 | `POST` | `/api/auth/login` | Public | Authenticate email/password, return accessToken & set refresh cookie |
-| `POST` | `/api/auth/forgot-password` | Public | Send password reset OTP to registered email (constant-time safe response) |
-| `POST` | `/api/auth/reset-password` | Public | Verify reset OTP + set new hashed password + revoke active sessions |
 | `POST` | `/api/auth/refresh` | Cookie | Rotate refresh token cookie and return fresh access token |
 | `POST` | `/api/auth/logout` | Cookie / Bearer | Revoke active refresh session and clear cookie |
 | `POST` | `/api/auth/logout-all` | Bearer | Revoke all refresh sessions for current user |

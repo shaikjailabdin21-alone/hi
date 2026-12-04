@@ -3,7 +3,6 @@ import { env } from '../config/env.js';
 import { User } from '../models/User.js';
 import { Session } from '../models/Session.js';
 import { AppError } from '../utils/AppError.js';
-import { issueOtpForUser, verifyUserOtp } from './otpService.js';
 import {
   createSessionWithTokens,
   hashToken,
@@ -27,7 +26,6 @@ export async function registerUser({ name, email, password, userAgent, ipAddress
     name,
     email: normalizedEmail,
     passwordHash,
-    emailVerified: true,
   });
 
   const { accessToken, refreshToken, cookieOptions } =
@@ -43,68 +41,7 @@ export async function registerUser({ name, email, password, userAgent, ipAddress
     accessToken,
     refreshToken,
     cookieOptions,
-    verificationRequired: false,
   };
-}
-
-export async function verifyEmailOtp({ email, otp, userAgent, ipAddress }) {
-  const user = await User.findOne({ email: email.trim().toLowerCase() });
-  if (!user) {
-    throw new AppError('Account not found for that email', 404, 'USER_NOT_FOUND');
-  }
-
-  if (user.emailVerified) {
-    throw new AppError('Email address is already verified', 400, 'ALREADY_VERIFIED');
-  }
-
-  await verifyUserOtp({
-    userId: user._id,
-    purpose: 'email_verification',
-    plainOtp: otp,
-  });
-
-  user.emailVerified = true;
-  await user.save();
-
-  const { accessToken, refreshToken, cookieOptions } =
-    await createSessionWithTokens({
-      user,
-      rememberMe: false,
-      userAgent,
-      ipAddress,
-    });
-
-  return {
-    user: user.toSafeDTO(),
-    accessToken,
-    refreshToken,
-    cookieOptions,
-  };
-}
-
-export async function resendOtp({ email, purpose }) {
-  const user = await User.findOne({ email: email.trim().toLowerCase() });
-  if (!user) {
-    if (purpose === 'password_reset') {
-      // Prevent account enumeration on password reset
-      return {
-        cooldownSeconds: env.otpResendCooldownSeconds,
-      };
-    }
-    throw new AppError('No account found with this email address', 404, 'USER_NOT_FOUND');
-  }
-
-  if (purpose === 'email_verification' && user.emailVerified) {
-    throw new AppError('Email address is already verified', 400, 'ALREADY_VERIFIED');
-  }
-
-  const otpMeta = await issueOtpForUser({
-    user,
-    purpose,
-    enforceCooldown: true,
-  });
-
-  return otpMeta;
 }
 
 export async function loginUser({
@@ -127,11 +64,6 @@ export async function loginUser({
     throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
   }
 
-  if (!user.emailVerified) {
-    user.emailVerified = true;
-    await user.save();
-  }
-
   const { accessToken, refreshToken, cookieOptions } =
     await createSessionWithTokens({
       user,
@@ -146,55 +78,6 @@ export async function loginUser({
     refreshToken,
     cookieOptions,
   };
-}
-
-export async function requestPasswordReset({ email }) {
-  const user = await User.findOne({ email: email.trim().toLowerCase() });
-  if (!user) {
-    return {
-      sent: true,
-      expiresInSeconds: env.otpExpiresMinutes * 60,
-      resendCooldownSeconds: env.otpResendCooldownSeconds,
-    };
-  }
-
-  const otpMeta = await issueOtpForUser({
-    user,
-    purpose: 'password_reset',
-    enforceCooldown: true,
-  });
-
-  return {
-    sent: true,
-    ...otpMeta,
-  };
-}
-
-export async function resetPassword({ email, otp, newPassword }) {
-  const user = await User.findOne({ email: email.trim().toLowerCase() }).select(
-    '+passwordHash'
-  );
-  if (!user) {
-    throw new AppError('Invalid reset request', 400, 'INVALID_RESET_REQUEST');
-  }
-
-  await verifyUserOtp({
-    userId: user._id,
-    purpose: 'password_reset',
-    plainOtp: otp,
-  });
-
-  user.passwordHash = await bcrypt.hash(newPassword, env.bcryptRounds);
-  user.emailVerified = true;
-  await user.save();
-
-  // Revoke all active sessions after password reset
-  await Session.updateMany(
-    { userId: user._id, revokedAt: null },
-    { $set: { revokedAt: new Date() } }
-  );
-
-  return true;
 }
 
 export async function refreshAuthSession({ refreshToken, userAgent, ipAddress }) {

@@ -1,6 +1,5 @@
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import mongoose from 'mongoose';
-import { clearTestOutbox } from '../src/emails/emailService.js';
 
 let mongoServer;
 
@@ -21,7 +20,6 @@ export async function setupTestDatabase() {
 }
 
 export async function clearTestDatabase() {
-  clearTestOutbox();
   const collections = mongoose.connection.collections;
   for (const key of Object.keys(collections)) {
     await collections[key].deleteMany({});

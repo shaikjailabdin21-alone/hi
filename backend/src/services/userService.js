@@ -3,7 +3,6 @@ import { env } from '../config/env.js';
 import { User } from '../models/User.js';
 import { Resume } from '../models/Resume.js';
 import { Session } from '../models/Session.js';
-import { Otp } from '../models/Otp.js';
 import { Activity } from '../models/Activity.js';
 import { AppError } from '../utils/AppError.js';
 
@@ -122,7 +121,6 @@ export async function deleteUserAccount(userId, { password }) {
   await Promise.all([
     Resume.deleteMany({ userId: user._id }),
     Session.deleteMany({ userId: user._id }),
-    Otp.deleteMany({ userId: user._id }),
     Activity.deleteMany({ userId: user._id }),
     User.deleteOne({ _id: user._id }),
   ]);

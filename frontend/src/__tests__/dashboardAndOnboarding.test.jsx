@@ -29,7 +29,6 @@ describe('Dashboard Loading & 21 Career Categories Onboarding', () => {
         id: 'u1',
         name: 'Elena Vance',
         email: 'elena@test.com',
-        emailVerified: true,
         profile: {},
         preferences: {},
       },

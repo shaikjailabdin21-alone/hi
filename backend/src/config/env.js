@@ -40,24 +40,7 @@ export const env = {
   cookieDomain: process.env.COOKIE_DOMAIN || undefined,
   cookieSameSite: process.env.COOKIE_SAME_SITE || '',
   cookieSecure: process.env.COOKIE_SECURE ?? '',
-  otpExpiresMinutes: Number(process.env.OTP_EXPIRES_MINUTES || 10),
-  otpResendCooldownSeconds: Number(
-    process.env.OTP_RESEND_COOLDOWN_SECONDS || 60
-  ),
   bcryptRounds: isTest ? 4 : Number(process.env.BCRYPT_ROUNDS || 12),
-  smtp: {
-    host: (process.env.SMTP_HOST || '').trim(),
-    port: Number(process.env.SMTP_PORT || 587),
-    secure:
-      process.env.SMTP_SECURE !== undefined && process.env.SMTP_SECURE !== ''
-        ? process.env.SMTP_SECURE === 'true'
-        : Number(process.env.SMTP_PORT || 587) === 465,
-    user: (process.env.SMTP_USER || '').trim(),
-    pass: (process.env.SMTP_PASS || '').trim(),
-    from: (
-      process.env.SMTP_FROM || 'Fullness Labs <no-reply@fullnesslabs.com>'
-    ).trim(),
-  },
   ai: {
     geminiApiKey: (process.env.GEMINI_API_KEY || '').trim(),
     openaiApiKey: (process.env.OPENAI_API_KEY || '').trim(),

@@ -14,10 +14,6 @@ vi.mock('../api/authApi.js', () => ({
   authApi: {
     login: vi.fn(),
     register: vi.fn(),
-    verifyOtp: vi.fn(),
-    resendOtp: vi.fn(),
-    forgotPassword: vi.fn(),
-    resetPassword: vi.fn(),
     logout: vi.fn(),
     me: vi.fn(),
   },
@@ -42,7 +38,7 @@ describe('Authentication Forms', () => {
   it('validates login fields and submits credentials to backend API', async () => {
     const user = userEvent.setup();
     authApi.login.mockResolvedValue({
-      user: { id: 'u1', name: 'Alex Morgan', email: 'alex@test.com', emailVerified: true },
+      user: { id: 'u1', name: 'Alex Morgan', email: 'alex@test.com' },
       accessToken: 'jwt_token_123',
     });
 
@@ -77,7 +73,7 @@ describe('Authentication Forms', () => {
   it('validates signup password mismatch and submits valid registration without verification code', async () => {
     const user = userEvent.setup();
     authApi.register.mockResolvedValue({
-      user: { id: 'u2', name: 'Jordan Lee', email: 'jordan@test.com', emailVerified: true },
+      user: { id: 'u2', name: 'Jordan Lee', email: 'jordan@test.com' },
       accessToken: 'jwt_signup_456',
     });
 

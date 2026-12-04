@@ -11,7 +11,6 @@ import {
   getRefreshCookieOptions,
   getClearCookieOptions,
 } from '../../src/services/tokenService.js';
-import { normalizeSmtpHost } from '../../src/emails/emailService.js';
 
 describe('CORS & Origin Security Configuration', () => {
   const originalEnv = { ...process.env };
@@ -140,13 +139,5 @@ describe('CORS & Origin Security Configuration', () => {
     // SameSite=None must enforce Secure=true
     expect(forcedSecureCookie.sameSite).toBe('none');
     expect(forcedSecureCookie.secure).toBe(true);
-  });
-
-  it('normalizes valid SMTP hosts and rejects @ typo such as smtp@gmail.com', () => {
-    expect(normalizeSmtpHost('  smtp.gmail.com  ')).toBe('smtp.gmail.com');
-    expect(normalizeSmtpHost('smtps://smtp.gmail.com/')).toBe('smtp.gmail.com');
-    expect(() => normalizeSmtpHost('smtp@gmail.com')).toThrow(
-      /Did you mean "smtp\.gmail\.com"\?/
-    );
   });
 });
