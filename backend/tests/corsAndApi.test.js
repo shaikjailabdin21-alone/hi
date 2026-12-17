@@ -282,21 +282,15 @@ test('CORS preflight and origin enforcement work for dev and production configur
   }
 });
 
-test('End-to-end Auth, OTP, and Resume CRUD APIs with Origin and Cookies', async (t) => {
+test('End-to-end Auth (No OTP) and Resume CRUD APIs with Origin and Cookies', async (t) => {
   const mongodPath = path.join(os.homedir(), '.cache', 'mongodb-binaries', 'mongod-x64-arch-7.0.24');
   if (!fs.existsSync(mongodPath) && !process.env.TEST_MONGODB_URI) {
     t.skip('No local mongod binary or TEST_MONGODB_URI available');
     return;
   }
 
-  const previousMailEnv = Object.fromEntries(['RESEND_API_KEY','RESEND_BASE_URL','MAIL_FROM','EMAIL_FROM','SMTP_HOST','SMTP_USER','SMTP_PASS'].map((key) => [key, process.env[key]]));
   process.env.NODE_ENV = 'development';
   process.env.JWT_SECRET = 'test-jwt-secret-at-least-32-characters-long';
-  process.env.RESEND_API_KEY = 'test-provider-key';
-  process.env.MAIL_FROM = 'Fullness Labs <no-reply@example.org>';
-  process.env.SMTP_HOST = '';
-  process.env.SMTP_USER = '';
-  process.env.SMTP_PASS = '';
 
   let mongodProc = null;
   let dbDir = null;
@@ -315,16 +309,6 @@ test('End-to-end Auth, OTP, and Resume CRUD APIs with Origin and Cookies', async
     await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });
   }
 
-  const deliveredMessages = [];
-  const mailServer = http.createServer(async (req, res) => {
-    let raw = '';
-    for await (const chunk of req) raw += chunk;
-    deliveredMessages.push(JSON.parse(raw));
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ id: `test-email-${deliveredMessages.length}` }));
-  });
-  await new Promise((resolve) => mailServer.listen(0, '127.0.0.1', resolve));
-  process.env.RESEND_BASE_URL = `http://127.0.0.1:${mailServer.address().port}`;
   const { server, baseUrl } = await startHttpServer();
   const origin = 'http://localhost:5173';
   const cookieJar = new Map();
@@ -348,13 +332,14 @@ test('End-to-end Auth, OTP, and Resume CRUD APIs with Origin and Cookies', async
   }
 
   try {
-    // Codes are captured only by a local provider fixture; application logs stay clean.
-    const getLatestOtp = () => deliveredMessages.at(-1)?.text?.match(/OTP: (\d{6})/)?.[1] || '';
-
     const email = `cors-test-${Date.now()}@example.com`;
     const password = 'Password1234';
 
-    // Register
+    // Protected route without auth returns 401
+    const unauthMe = await fetch(`${baseUrl}/api/auth/me`, { headers: { Origin: origin } });
+    assert.equal(unauthMe.status, 401);
+
+    // Register saves user with hashed password, logs in automatically via HTTP-only cookies, and creates no OTP records
     const reg = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { Origin: origin, 'Content-Type': 'application/json' },
@@ -362,10 +347,29 @@ test('End-to-end Auth, OTP, and Resume CRUD APIs with Origin and Cookies', async
     });
     assert.equal(reg.status, 201);
     assert.equal(reg.headers.get('access-control-allow-origin'), origin);
-    let capturedOtp = getLatestOtp();
-    assert.match(capturedOtp, /^\d{6}$/);
-    assert.deepEqual(deliveredMessages.at(-1).to, [email]);
-    const firstOtp = capturedOtp;
+    const regBody = await reg.json();
+    assert.equal(regBody.success, true);
+    assert.equal(regBody.data.user.email, email);
+    assert.equal('emailVerified' in regBody.data.user, false);
+    updateCookies(reg);
+    assert.ok(cookieJar.has('accessToken'));
+    assert.ok(cookieJar.has('refreshToken'));
+
+    const savedUser = await mongoose.connection.collection('users').findOne({ email });
+    assert.ok(savedUser);
+    assert.match(savedUser.passwordHash, /^\$2[aby]\$/);
+    assert.notEqual(savedUser.passwordHash, password);
+    assert.equal(await mongoose.connection.collection('otps').countDocuments({}), 0);
+
+    // Removed OTP / recovery endpoints return 404
+    for (const removedPath of ['/api/auth/verify-otp', '/api/auth/resend-otp', '/api/auth/forgot-password', '/api/auth/reset-password']) {
+      const removedRes = await fetch(`${baseUrl}${removedPath}`, {
+        method: 'POST',
+        headers: { Origin: origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      assert.equal(removedRes.status, 404);
+    }
 
     // Duplicate registration returns 409
     const dupReg = await fetch(`${baseUrl}/api/auth/register`, {
@@ -375,103 +379,11 @@ test('End-to-end Auth, OTP, and Resume CRUD APIs with Origin and Cookies', async
     });
     assert.equal(dupReg.status, 409);
 
-    const secondEmail = `cors-test-second-${Date.now()}@example.net`;
-    const secondRegistration = await fetch(`${baseUrl}/api/auth/register`, {
-      method: 'POST',
-      headers: { Origin: origin, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'Second Test User', email: secondEmail, password, acceptedTerms: true }),
+    // Protected API access succeeds immediately after registration
+    const postRegMe = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Origin: origin, Cookie: cookieHeader() },
     });
-    assert.equal(secondRegistration.status, 201);
-    const secondDelivery = deliveredMessages.at(-1);
-    const secondOtp = secondDelivery.text.match(/OTP: (\d{6})/)?.[1] || '';
-    assert.deepEqual(secondDelivery.to, [secondEmail]);
-    assert.match(secondOtp, /^\d{6}$/);
-    assert.notEqual(secondOtp, capturedOtp);
-
-    // Resend OTP issues a new code and invalidates the old one
-    const existingUser = await mongoose.connection.collection('users').findOne({ email });
-    await mongoose.connection.collection('otps').updateOne({ userId: existingUser._id, purpose: 'verify-email' }, { $set: { createdAt: new Date(Date.now() - 61_000) } });
-    const resend = await fetch(`${baseUrl}/api/auth/resend-otp`, {
-      method: 'POST',
-      headers: { Origin: origin, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
-    });
-    assert.equal(resend.status, 200);
-    capturedOtp = getLatestOtp();
-    assert.match(capturedOtp, /^\d{6}$/);
-
-    // Incorrect OTP is rejected with 400
-    const wrongOtp = capturedOtp === '000000' ? '111111' : '000000';
-    const badVerify = await fetch(`${baseUrl}/api/auth/verify-otp`, {
-      method: 'POST',
-      headers: { Origin: origin, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, otp: wrongOtp }),
-    });
-    assert.equal(badVerify.status, 400);
-
-    // Expired OTP is rejected with 400
-    const userDoc = await mongoose.connection.collection('users').findOne({ email });
-    await mongoose.connection.collection('otps').updateOne(
-      { userId: userDoc._id, purpose: 'verify-email' },
-      { $set: { expiresAt: new Date(Date.now() - 1000) } }
-    );
-    const expiredVerify = await fetch(`${baseUrl}/api/auth/verify-otp`, {
-      method: 'POST',
-      headers: { Origin: origin, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, otp: capturedOtp }),
-    });
-    assert.equal(expiredVerify.status, 400);
-
-    // Resend again so a fresh valid OTP exists (and old firstOtp stays invalid if distinct)
-    await mongoose.connection.collection('otps').updateOne({ userId: userDoc._id, purpose: 'verify-email' }, { $set: { createdAt: new Date(Date.now() - 61_000) } });
-    const finalResend = await fetch(`${baseUrl}/api/auth/resend-otp`, {
-      method: 'POST',
-      headers: { Origin: origin, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
-    });
-    assert.equal(finalResend.status, 200);
-    capturedOtp = getLatestOtp();
-    if (firstOtp !== capturedOtp) {
-      const staleVerify = await fetch(`${baseUrl}/api/auth/verify-otp`, {
-        method: 'POST',
-        headers: { Origin: origin, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, otp: firstOtp }),
-      });
-      assert.equal(staleVerify.status, 400);
-    }
-
-    // Protected route without auth returns 401
-    const unauthMe = await fetch(`${baseUrl}/api/auth/me`, { headers: { Origin: origin } });
-    assert.equal(unauthMe.status, 401);
-
-    // Unverified user login returns 403
-    const unverifiedLogin = await fetch(`${baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { Origin: origin, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-    });
-    assert.equal(unverifiedLogin.status, 403);
-
-    // Verify OTP (supports accidental surrounding whitespace)
-    const verify = await fetch(`${baseUrl}/api/auth/verify-otp`, {
-      method: 'POST',
-      headers: { Origin: origin, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, otp: ` ${capturedOtp} ` }),
-    });
-    assert.equal(verify.status, 200);
-    updateCookies(verify);
-    assert.ok(cookieJar.has('accessToken'));
-    assert.ok(cookieJar.has('refreshToken'));
-
-    // Re-verifying an already-verified email returns an explicit already-verified message
-    const duplicateVerify = await fetch(`${baseUrl}/api/auth/verify-otp`, {
-      method: 'POST',
-      headers: { Origin: origin, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, otp: capturedOtp }),
-    });
-    assert.equal(duplicateVerify.status, 400);
-    const dupBody = await duplicateVerify.json();
-    assert.match(dupBody.message, /already verified/i);
+    assert.equal(postRegMe.status, 200);
 
     // Refresh Token (rotates token and invalidates old refresh token)
     const oldCookieHeader = cookieHeader();
@@ -488,13 +400,13 @@ test('End-to-end Auth, OTP, and Resume CRUD APIs with Origin and Cookies', async
     });
     assert.equal(replayRefresh.status, 401);
 
-    // Protected API access succeeds with valid cookies
+    // Protected API access succeeds with refreshed cookies
     const meRes = await fetch(`${baseUrl}/api/auth/me`, {
       headers: { Origin: origin, Cookie: cookieHeader() },
     });
     assert.equal(meRes.status, 200);
 
-    // Create Resume
+    // Create, Read, Update, Delete Resume
     const createRes = await fetch(`${baseUrl}/api/resumes`, {
       method: 'POST',
       headers: { Origin: origin, Cookie: cookieHeader(), 'Content-Type': 'application/json' },
@@ -504,7 +416,6 @@ test('End-to-end Auth, OTP, and Resume CRUD APIs with Origin and Cookies', async
     const createdBody = await createRes.json();
     const resumeId = createdBody.data._id;
 
-    // Retrieve & Edit Resume
     const getRes = await fetch(`${baseUrl}/api/resumes/${resumeId}`, {
       headers: { Origin: origin, Cookie: cookieHeader() },
     });
@@ -517,20 +428,22 @@ test('End-to-end Auth, OTP, and Resume CRUD APIs with Origin and Cookies', async
     });
     assert.equal(patchRes.status, 200);
 
-    // Delete Resume
     const delRes = await fetch(`${baseUrl}/api/resumes/${resumeId}`, {
       method: 'DELETE',
       headers: { Origin: origin, Cookie: cookieHeader() },
     });
     assert.equal(delRes.status, 200);
 
-    // Logout revokes session and invalidates refresh token
+    // Logout revokes session, clears cookies, and invalidates refresh token
     const logoutCookieHeader = cookieHeader();
     const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
       method: 'POST',
       headers: { Origin: origin, Cookie: logoutCookieHeader },
     });
     assert.equal(logoutRes.status, 200);
+    updateCookies(logoutRes);
+    assert.equal(cookieJar.has('accessToken'), false);
+    assert.equal(cookieJar.has('refreshToken'), false);
 
     const postLogoutRefresh = await fetch(`${baseUrl}/api/auth/refresh`, {
       method: 'POST',
@@ -546,50 +459,35 @@ test('End-to-end Auth, OTP, and Resume CRUD APIs with Origin and Cookies', async
     });
     assert.equal(badLoginRes.status, 401);
 
-    // Forgot & Reset Password
-    const forgotRes = await fetch(`${baseUrl}/api/auth/forgot-password`, {
-      method: 'POST',
-      headers: { Origin: origin, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
-    });
-    assert.equal(forgotRes.status, 200);
-    const resetOtp = getLatestOtp();
-
-    const resetRes = await fetch(`${baseUrl}/api/auth/reset-password`, {
-      method: 'POST',
-      headers: { Origin: origin, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, otp: resetOtp, password: 'NewPassword123' }),
-    });
-    assert.equal(resetRes.status, 200);
-
-    // Login with new password (including whitespace and uppercase email)
+    // Login with registered credentials (including whitespace and uppercase email) sets auth cookies
     const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { Origin: origin, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: `  ${email.toUpperCase()}  `, password: 'NewPassword123' }),
+      body: JSON.stringify({ email: `  ${email.toUpperCase()}  `, password }),
     });
     assert.equal(loginRes.status, 200);
+    updateCookies(loginRes);
+    assert.ok(cookieJar.has('accessToken'));
+    assert.ok(cookieJar.has('refreshToken'));
+
+    const postLoginMe = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Origin: origin, Cookie: cookieHeader() },
+    });
+    assert.equal(postLoginMe.status, 200);
 
     // User without passwordHash returns 401 instead of 500
     await mongoose.connection.collection('users').insertOne({
       name: 'Legacy User',
       email: 'legacy@example.com',
-      emailVerified: true,
     });
     const legacyLogin = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { Origin: origin, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'legacy@example.com', password: 'NewPassword123' }),
+      body: JSON.stringify({ email: 'legacy@example.com', password }),
     });
     assert.equal(legacyLogin.status, 401);
-
   } finally {
-    for (const [key, value] of Object.entries(previousMailEnv)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
     await new Promise((r) => server.close(r));
-    await new Promise((r) => mailServer.close(r));
     await mongoose.disconnect();
     if (mongodProc) {
       mongodProc.kill('SIGTERM');

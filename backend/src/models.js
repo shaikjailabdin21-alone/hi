@@ -4,7 +4,7 @@ const { Schema } = mongoose;
 const userSchema = new Schema({
   name: { type: String, required: true, trim: true, minlength: 2, maxlength: 100 },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
-  passwordHash: { type: String, required: true, select: false }, emailVerified: { type: Boolean, default: false },
+  passwordHash: { type: String, required: true, select: false },
   profile: { avatarUrl: String, preferences: { type: Schema.Types.Mixed, default: {} }, notifications: { type: Schema.Types.Mixed, default: {} } },
 }, { timestamps: true, toJSON: { transform(_doc, ret) { delete ret.passwordHash; delete ret.__v; return ret; } } });
 const resumeSchema = new Schema({
@@ -13,11 +13,8 @@ const resumeSchema = new Schema({
   personalInformation: { type: Schema.Types.Mixed, default: {} }, summary: { type: String, maxlength: 5000, default: '' }, education: { type: [Schema.Types.Mixed], default: [] }, experience: { type: [Schema.Types.Mixed], default: [] }, projects: { type: [Schema.Types.Mixed], default: [] }, skills: { type: [Schema.Types.Mixed], default: [] }, certifications: { type: [Schema.Types.Mixed], default: [] }, achievements: { type: [Schema.Types.Mixed], default: [] }, languages: { type: [Schema.Types.Mixed], default: [] }, additionalSections: { type: [Schema.Types.Mixed], default: [] },
 }, { timestamps: true, strict: true });
 resumeSchema.index({ userId: 1, updatedAt: -1 });
-const otpSchema = new Schema({ userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true }, hashedOtp: { type: String, required: true }, purpose: { type: String, enum: ['verify-email', 'reset-password'], required: true }, expiresAt: { type: Date, required: true }, attempts: { type: Number, default: 0 }, createdAt: { type: Date, default: Date.now } });
-otpSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 }); otpSchema.index({ userId: 1, purpose: 1 });
 const sessionSchema = new Schema({ userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true }, refreshTokenHash: { type: String, required: true, unique: true }, expiresAt: { type: Date, required: true }, createdAt: { type: Date, default: Date.now } });
 sessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 export const User = mongoose.models.User || mongoose.model('User', userSchema);
 export const Resume = mongoose.models.Resume || mongoose.model('Resume', resumeSchema);
-export const Otp = mongoose.models.Otp || mongoose.model('Otp', otpSchema);
 export const Session = mongoose.models.Session || mongoose.model('Session', sessionSchema);

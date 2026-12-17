@@ -4,14 +4,11 @@ All endpoints are under `/api`. Success responses use `{ "success": true, "data"
 
 ## Authentication
 
-- `POST /auth/register` — name, email, password, acceptedTerms.
-- `POST /auth/verify-otp` — email, six-digit OTP.
-- `POST /auth/resend-otp` — email; rate limited.
+- `POST /auth/register` — name, email, password, acceptedTerms; creates the user account, sets HttpOnly access and refresh cookies, and signs the user in immediately.
 - `POST /auth/login` — email, password; sets HttpOnly access and refresh cookies.
 - `POST /auth/refresh` — rotates refresh cookie.
 - `POST /auth/logout` — revokes current refresh session and clears cookies.
 - `GET /auth/me` — authenticated user profile.
-- `POST /auth/forgot-password`, `POST /auth/reset-password` — hashed, expiring password reset token flow.
 
 ## Users
 

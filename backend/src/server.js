@@ -2,7 +2,6 @@ import dotenv from 'dotenv';
 dotenv.config({ path: new URL('../.env', import.meta.url), quiet: true });
 import mongoose from 'mongoose';
 import app from './app.js';
-import { getMailConfigWarning } from './mailer.js';
 
 const port = Number(process.env.PORT || 4000);
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
@@ -20,10 +19,6 @@ mongoose.connection.on('error', (err) => {
 });
 
 await mongoose.connect(process.env.MONGODB_URI);
-const mailWarning = getMailConfigWarning(process.env);
-if (mailWarning) {
-  console.warn(`[MAILER] ${mailWarning}`);
-}
 const server = app.listen(port, () => console.log(`Fullness Labs API listening on ${port}`));
 
 async function shutdown() {
