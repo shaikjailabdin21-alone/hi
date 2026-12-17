@@ -3,24 +3,9 @@ import cors from 'cors';
 const DEV_DEFAULT_ORIGINS = [
   'http://localhost:5173',
   'http://127.0.0.1:5173',
-  'http://localhost:5174',
-  'http://127.0.0.1:5174',
-  'http://localhost:4173',
-  'http://127.0.0.1:4173',
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
-  'http://[::1]:5173',
 ];
 
-const ORIGIN_ENV_KEYS = [
-  'CORS_ORIGINS',
-  'CORS_ORIGIN',
-  'ALLOWED_ORIGINS',
-  'CLIENT_ORIGIN',
-  'CLIENT_URL',
-  'FRONTEND_URL',
-  'FRONTEND_ORIGIN',
-];
+const ORIGIN_ENV_KEYS = ['CLIENT_ORIGIN'];
 
 export function normalizeOrigin(rawOrigin) {
   if (!rawOrigin || typeof rawOrigin !== 'string') return null;

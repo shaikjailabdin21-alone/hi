@@ -21,67 +21,38 @@ function getRefreshSecret() {
   return secret;
 }
 
-export function parseDurationMs(raw, fallbackMs) {
-  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return raw * 1000;
-  if (typeof raw !== 'string') return fallbackMs;
-  const match = raw.trim().match(/^(\d+)\s*(ms|s|m|h|d)?$/i);
-  if (!match) return fallbackMs;
-  const amount = Number(match[1]);
-  const unit = (match[2] || 's').toLowerCase();
-  const multipliers = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
-  return amount * (multipliers[unit] || 1000);
-}
+const ACCESS_TOKEN_TTL = '15m';
+const ACCESS_TOKEN_MAX_AGE_MS = 15 * 60 * 1000;
+const REFRESH_TOKEN_DAYS = 30;
+const REFRESH_TOKEN_MAX_AGE_MS = REFRESH_TOKEN_DAYS * 86_400_000;
 
 export function cookieOptions(maxAge) {
   const isProduction = String(process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
-  const rawSameSite = String(process.env.COOKIE_SAME_SITE || '').trim().toLowerCase();
-  const sameSite = ['lax', 'strict', 'none'].includes(rawSameSite)
-    ? rawSameSite
-    : isProduction
-      ? 'none'
-      : 'lax';
-
-  const rawSecure = String(process.env.COOKIE_SECURE || '').trim().toLowerCase();
-  // Browsers require Secure=true whenever SameSite=None
-  const secure =
-    sameSite === 'none'
-      ? true
-      : rawSecure === 'true'
-        ? true
-        : rawSecure === 'false'
-          ? false
-          : isProduction;
-
-  const domain = process.env.COOKIE_DOMAIN?.trim();
 
   return {
     httpOnly: true,
-    secure,
-    sameSite,
+    secure: isProduction,
+    sameSite: isProduction ? 'none' : 'lax',
     path: '/api',
     ...(maxAge !== undefined ? { maxAge } : {}),
-    ...(domain ? { domain } : {}),
   };
 }
 
 export function setAccess(res, userId) {
-  const ttl = process.env.ACCESS_TOKEN_TTL || '15m';
-  const maxAge = parseDurationMs(ttl, 15 * 60 * 1000);
   const token = jwt.sign({ sub: String(userId) }, getAccessSecret(), {
-    expiresIn: ttl,
+    expiresIn: ACCESS_TOKEN_TTL,
     issuer: 'fullness-labs',
     audience: 'access',
   });
-  res.cookie('accessToken', token, cookieOptions(maxAge));
+  res.cookie('accessToken', token, cookieOptions(ACCESS_TOKEN_MAX_AGE_MS));
 }
 
 export async function setRefresh(res, userId) {
-  const days = Math.max(1, Number(process.env.REFRESH_TOKEN_DAYS || 30));
   const token = jwt.sign(
     { sub: String(userId), jti: randomToken() },
     getRefreshSecret(),
     {
-      expiresIn: `${days}d`,
+      expiresIn: `${REFRESH_TOKEN_DAYS}d`,
       issuer: 'fullness-labs',
       audience: 'refresh',
     }
@@ -89,9 +60,9 @@ export async function setRefresh(res, userId) {
   await Session.create({
     userId,
     refreshTokenHash: sha(token),
-    expiresAt: new Date(Date.now() + days * 86_400_000),
+    expiresAt: new Date(Date.now() + REFRESH_TOKEN_MAX_AGE_MS),
   });
-  res.cookie('refreshToken', token, cookieOptions(days * 86_400_000));
+  res.cookie('refreshToken', token, cookieOptions(REFRESH_TOKEN_MAX_AGE_MS));
 }
 
 export function verifyRefreshToken(token) {

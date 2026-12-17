@@ -9,18 +9,18 @@
 
 ## Local setup
 
-1. Copy `backend/.env.example` to `backend/.env` and configure `MONGODB_URI`, `JWT_SECRET`, and `CORS_ORIGINS` (e.g., `http://localhost:5173,http://127.0.0.1:5173`). Leave `COOKIE_SAME_SITE` and `COOKIE_SECURE` unset unless overriding defaults.
-2. Copy `frontend/.env.example` to `frontend/.env`. Leave `VITE_API_URL` unset in `.env` so `vite` uses `http://localhost:4000/api` on `localhost` (and Vite's `/api` proxy on `127.0.0.1` or LAN IPs) while `vite build` defaults to `/api` in production.
+1. Copy `backend/.env.example` to `backend/.env` and configure `MONGODB_URI`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, and `CLIENT_ORIGIN` (`http://localhost:5173`).
+2. Copy `frontend/.env.example` to `frontend/.env`. Leave `VITE_API_URL` unset locally so Vite uses `http://localhost:4000/api` on `localhost` (or `/api` proxy on `127.0.0.1`) while `vite build` defaults to `/api` unless `VITE_API_URL` is provided at build time.
 3. Run `npm install` in each package directory.
 4. Run backend `npm run dev` and frontend `npm run dev` in separate terminals.
 
-## Production CORS & Cookie Requirements
+## Production CORS & Cookie Requirements (Render + Netlify)
 
-- Serve both frontend and backend over **HTTPS**.
-- Set `NODE_ENV=production` on the backend.
-- Set `CORS_ORIGINS` (or `CORS_ORIGIN`, `CLIENT_ORIGIN`, `FRONTEND_URL`) to your exact production frontend origin(s), e.g. `https://app.yourdomain.com,https://www.yourdomain.com`. Never use `*` with `credentials: true`. Same-origin requests behind a reverse proxy (`/api`) are also accepted when `Host` / `X-Forwarded-Host` and `X-Forwarded-Proto` (or `Sec-Fetch-Site: same-origin`) match.
-- Leave `COOKIE_SAME_SITE` and `COOKIE_SECURE` unset in `.env` (or explicitly set `COOKIE_SAME_SITE=none` and `COOKIE_SECURE=true`) so `NODE_ENV=production` issues `SameSite=None; Secure` HttpOnly cookies for cross-origin deployments.
-- Set `VITE_API_URL=https://api.yourdomain.com/api` in your frontend build environment or `.env.production` when frontend and backend are hosted on separate domains (if omitted in production, the frontend falls back to `/api` for same-origin reverse proxies, never `localhost`).
-- AI endpoints remain unavailable until an API key is set.
+- Serve both frontend (Netlify) and backend (Render) over **HTTPS**.
+- Set `NODE_ENV=production` on Render (`trust proxy` is enabled).
+- Set `CLIENT_ORIGIN` on Render to your exact deployed Netlify origin (e.g., `https://your-site.netlify.app`). Never use `*` with `credentials: true`. Same-origin requests behind a reverse proxy (`/api`) are also accepted when `Host` / `X-Forwarded-Host` and `X-Forwarded-Proto` (or `Sec-Fetch-Site: same-origin`) match.
+- Cookies are configured automatically from `NODE_ENV`: `SameSite=Lax; Secure=false` in development (`http://localhost`) and `SameSite=None; Secure=true` in production (`https://`), always `HttpOnly`.
+- Set `VITE_API_URL=https://your-backend.onrender.com/api` in Netlify Environment Variables when frontend and backend are hosted on separate domains.
+- AI endpoints remain unavailable until `OPENAI_API_KEY` is set on the backend.
 
 PDF export opens the browser print dialog; users choose “Save as PDF”. The page uses A4 dimensions, print margins, and multi-page flow.

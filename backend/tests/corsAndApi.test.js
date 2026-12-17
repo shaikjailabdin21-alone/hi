@@ -57,13 +57,10 @@ test('getAllowedOrigins enforces strict env origins in production and allows loc
 
   const prodSet = getAllowedOrigins({
     NODE_ENV: 'production',
-    CORS_ORIGINS: 'https://app.fullnesslabs.com/, https://www.fullnesslabs.com',
-    CORS_ORIGIN: 'https://portal.fullnesslabs.com/',
-    CLIENT_ORIGIN: '*',
+    CLIENT_ORIGIN: 'https://app.fullnesslabs.com/, *, https://www.fullnesslabs.com',
   });
   assert.equal(prodSet.has('https://app.fullnesslabs.com'), true);
   assert.equal(prodSet.has('https://www.fullnesslabs.com'), true);
-  assert.equal(prodSet.has('https://portal.fullnesslabs.com'), true);
   assert.equal(prodSet.has('http://localhost:5173'), false);
   assert.equal(prodSet.has('*'), false);
 });
@@ -71,19 +68,13 @@ test('getAllowedOrigins enforces strict env origins in production and allows loc
 test('CORS allows same-origin reverse proxy requests in production while blocking cross-origin attacks', async () => {
   const prevEnv = {
     NODE_ENV: process.env.NODE_ENV,
-    CORS_ORIGINS: process.env.CORS_ORIGINS,
-    CORS_ORIGIN: process.env.CORS_ORIGIN,
     CLIENT_ORIGIN: process.env.CLIENT_ORIGIN,
-    FRONTEND_URL: process.env.FRONTEND_URL,
   };
   const { server, baseUrl } = await startHttpServer();
 
   try {
     process.env.NODE_ENV = 'production';
-    process.env.CORS_ORIGINS = '';
-    process.env.CORS_ORIGIN = '';
     process.env.CLIENT_ORIGIN = '';
-    process.env.FRONTEND_URL = '';
 
     const proxySameOrigin = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'OPTIONS',
@@ -140,18 +131,10 @@ test('CORS allows same-origin reverse proxy requests in production while blockin
   }
 });
 
-test('cookieOptions sets cross-origin production defaults and honors explicit overrides', () => {
-  const prev = {
-    NODE_ENV: process.env.NODE_ENV,
-    COOKIE_SAME_SITE: process.env.COOKIE_SAME_SITE,
-    COOKIE_SECURE: process.env.COOKIE_SECURE,
-    COOKIE_DOMAIN: process.env.COOKIE_DOMAIN,
-  };
+test('cookieOptions automatically selects Lax/insecure in development and None/Secure in production', () => {
+  const prevNodeEnv = process.env.NODE_ENV;
   try {
     process.env.NODE_ENV = 'development';
-    delete process.env.COOKIE_SAME_SITE;
-    delete process.env.COOKIE_SECURE;
-    delete process.env.COOKIE_DOMAIN;
     assert.deepEqual(cookieOptions(1000), {
       httpOnly: true,
       secure: false,
@@ -168,33 +151,14 @@ test('cookieOptions sets cross-origin production defaults and honors explicit ov
       path: '/api',
       maxAge: 1000,
     });
-
-    process.env.COOKIE_SAME_SITE = ' None ';
-    process.env.COOKIE_SECURE = 'false';
-    assert.equal(cookieOptions().sameSite, 'none');
-    assert.equal(cookieOptions().secure, true);
-
-    process.env.COOKIE_SAME_SITE = 'lax';
-    process.env.COOKIE_SECURE = 'false';
-    process.env.COOKIE_DOMAIN = ' .fullnesslabs.tech ';
-    assert.deepEqual(cookieOptions(), {
-      httpOnly: true,
-      secure: false,
-      sameSite: 'lax',
-      path: '/api',
-      domain: '.fullnesslabs.tech',
-    });
   } finally {
-    for (const [key, value] of Object.entries(prev)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
   }
 });
 
 test('CORS preflight and origin enforcement work for dev and production configurations', async () => {
   const prevNodeEnv = process.env.NODE_ENV;
-  const prevCors = process.env.CORS_ORIGINS;
   const prevClient = process.env.CLIENT_ORIGIN;
 
   const { server, baseUrl } = await startHttpServer();
@@ -247,10 +211,9 @@ test('CORS preflight and origin enforcement work for dev and production configur
     assert.equal(health.status, 200);
     assert.equal(health.headers.get('access-control-allow-origin'), 'http://localhost:5173');
 
-    // 3. Production mode blocks unauthorized origins and allows configured origin
+    // 3. Production mode blocks unauthorized origins and allows configured CLIENT_ORIGIN
     process.env.NODE_ENV = 'production';
-    process.env.CORS_ORIGINS = 'https://app.fullnesslabs.com/';
-    process.env.CLIENT_ORIGIN = '';
+    process.env.CLIENT_ORIGIN = 'https://app.fullnesslabs.com/';
 
     const prodAllowed = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'OPTIONS',
@@ -276,7 +239,6 @@ test('CORS preflight and origin enforcement work for dev and production configur
     assert.equal(prodBlocked.headers.get('access-control-allow-origin'), null);
   } finally {
     process.env.NODE_ENV = prevNodeEnv;
-    process.env.CORS_ORIGINS = prevCors;
     process.env.CLIENT_ORIGIN = prevClient;
     await new Promise((r) => server.close(r));
   }
