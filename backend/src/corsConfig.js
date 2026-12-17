@@ -55,6 +55,23 @@ export function isLocalDevOrigin(rawOrigin) {
   }
 }
 
+export function isTrustedDeploymentOrigin(rawOrigin) {
+  const normalized = normalizeOrigin(rawOrigin);
+  if (!normalized) return false;
+  try {
+    const parsed = new URL(normalized);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === 'fullnesslabs.tech' ||
+      host.endsWith('.fullnesslabs.tech') ||
+      /^[a-z0-9-]+\.netlify\.app$/.test(host)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function getAllowedOrigins(env = process.env) {
   const isProduction = String(env.NODE_ENV || '').trim().toLowerCase() === 'production';
   const configuredSources = ORIGIN_ENV_KEYS
@@ -149,6 +166,7 @@ export function createCorsMiddleware(envOverride = null) {
     if (
       normalized &&
       (allowedOrigins.has(normalized) ||
+        isTrustedDeploymentOrigin(normalized) ||
         (!isProduction && isLocalDevOrigin(normalized)) ||
         isSameOriginRequest(req, normalized))
     ) {

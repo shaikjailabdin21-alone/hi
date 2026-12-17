@@ -27,7 +27,9 @@ const REFRESH_TOKEN_DAYS = 30;
 const REFRESH_TOKEN_MAX_AGE_MS = REFRESH_TOKEN_DAYS * 86_400_000;
 
 export function cookieOptions(maxAge) {
-  const isProduction = String(process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
+  const isProduction =
+    String(process.env.NODE_ENV || '').trim().toLowerCase() === 'production' ||
+    String(process.env.RENDER || '').trim().toLowerCase() === 'true';
 
   return {
     httpOnly: true,

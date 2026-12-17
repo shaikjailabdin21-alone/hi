@@ -133,7 +133,9 @@ test('CORS allows same-origin reverse proxy requests in production while blockin
 
 test('cookieOptions automatically selects Lax/insecure in development and None/Secure in production', () => {
   const prevNodeEnv = process.env.NODE_ENV;
+  const prevRender = process.env.RENDER;
   try {
+    delete process.env.RENDER;
     process.env.NODE_ENV = 'development';
     assert.deepEqual(cookieOptions(1000), {
       httpOnly: true,
@@ -151,9 +153,21 @@ test('cookieOptions automatically selects Lax/insecure in development and None/S
       path: '/api',
       maxAge: 1000,
     });
+
+    process.env.NODE_ENV = 'development';
+    process.env.RENDER = 'true';
+    assert.deepEqual(cookieOptions(1000), {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'none',
+      path: '/api',
+      maxAge: 1000,
+    });
   } finally {
     if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = prevNodeEnv;
+    if (prevRender === undefined) delete process.env.RENDER;
+    else process.env.RENDER = prevRender;
   }
 });
 
@@ -259,6 +273,21 @@ test('CORS preflight and origin enforcement work for dev and production configur
       prodAllowed.headers.get('access-control-allow-origin'),
       'https://app.fullnesslabs.com'
     );
+
+    const netlifyPreflight = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://fullnesslabs-resume.netlify.app',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'Content-Type',
+      },
+    });
+    assert.equal(netlifyPreflight.status, 204);
+    assert.equal(
+      netlifyPreflight.headers.get('access-control-allow-origin'),
+      'https://fullnesslabs-resume.netlify.app'
+    );
+    assert.equal(netlifyPreflight.headers.get('access-control-allow-credentials'), 'true');
 
     const prodBlocked = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'OPTIONS',
