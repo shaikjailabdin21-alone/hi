@@ -122,6 +122,17 @@ export async function request(path, options = {}) {
   return body.data;
 }
 
+export function resolveMediaUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  if (/^(https?:|data:image\/|blob:)/i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('/api/')) {
+    return `${API.replace(/\/$/, '')}${trimmed.slice(4)}`;
+  }
+  return trimmed;
+}
+
 export const api = {
   me: () => request('/auth/me'),
   login: (data) => request('/auth/login', { method: 'POST', body: JSON.stringify(data) }),
@@ -133,6 +144,9 @@ export const api = {
   update: (id, data) => request(`/resumes/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   duplicate: (id) => request(`/resumes/${id}/duplicate`, { method: 'POST' }),
   remove: (id) => request(`/resumes/${id}`, { method: 'DELETE' }),
+  uploadProfileImage: (dataUrl) =>
+    request('/uploads/profile-image', { method: 'POST', body: JSON.stringify({ dataUrl }) }),
+  deleteProfileImage: (token) => request(`/uploads/profile-image/${token}`, { method: 'DELETE' }),
   templates: () => request('/templates'),
   improve: (data) => request('/ai/improve', { method: 'POST', body: JSON.stringify(data) }),
   analyze: (data) => request('/ai/analyze', { method: 'POST', body: JSON.stringify(data) }),

@@ -368,27 +368,114 @@ test('End-to-end Auth (No OTP) and Resume CRUD APIs with Origin and Cookies', as
     });
     assert.equal(meRes.status, 200);
 
-    // Create, Read, Update, Delete Resume
+    // Upload Profile Image (valid PNG signature) & reject invalid uploads
+    const validPngBytes = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    ]);
+    const validPngDataUrl = `data:image/png;base64,${validPngBytes.toString('base64')}`;
+    const badUploadRes = await fetch(`${baseUrl}/api/uploads/profile-image`, {
+      method: 'POST',
+      headers: { Origin: origin, Cookie: cookieHeader(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dataUrl: 'data:image/png;base64,aW52YWxpZHBheWxvYWRieXRlcw==' }),
+    });
+    assert.equal(badUploadRes.status, 400);
+
+    const uploadRes = await fetch(`${baseUrl}/api/uploads/profile-image`, {
+      method: 'POST',
+      headers: { Origin: origin, Cookie: cookieHeader(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dataUrl: validPngDataUrl }),
+    });
+    assert.equal(uploadRes.status, 201);
+    const uploadedBody = await uploadRes.json();
+    const imageUrl = uploadedBody.data.url;
+    assert.match(imageUrl, /^\/api\/uploads\/profile-image\/[a-f0-9]{48}$/);
+
+    // Owner can retrieve uploaded image; unauthenticated requests get 401
+    const unauthImgRes = await fetch(`${baseUrl}${imageUrl}`, { headers: { Origin: origin } });
+    assert.equal(unauthImgRes.status, 401);
+    const ownerImgRes = await fetch(`${baseUrl}${imageUrl}`, {
+      headers: { Origin: origin, Cookie: cookieHeader() },
+    });
+    assert.equal(ownerImgRes.status, 200);
+    assert.equal(ownerImgRes.headers.get('content-type'), 'image/png');
+
+    // Create, Read, Update, Delete Resume with full wizard schema
     const createRes = await fetch(`${baseUrl}/api/resumes`, {
       method: 'POST',
       headers: { Origin: origin, Cookie: cookieHeader(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: 'CORS Verified Resume', category: 'software-developer' }),
+      body: JSON.stringify({
+        title: 'Wizard Verified Resume',
+        category: 'software-developer',
+        selectedTemplate: 'technical',
+        profileImage: imageUrl,
+        personalInformation: {
+          fullName: 'Test User',
+          professionalTitle: 'Full Stack Engineer',
+          email,
+          phone: '+1 555 010 1234',
+          location: 'Austin, TX',
+          linkedin: 'https://linkedin.com/in/testuser',
+          github: 'https://github.com/testuser',
+          website: 'https://testuser.dev',
+          summary: 'Experienced builder of scalable web applications.',
+        },
+        education: [{ institution: 'State Tech', degree: 'B.Tech', department: 'CSE', startYear: '2020', endYear: '2024', grade: '9.0 CGPA' }],
+        experience: [{ company: 'Acme', jobTitle: 'Engineer', employmentType: 'Full-time', startDate: '2024', endDate: 'Present', responsibilities: 'Built APIs' }],
+        skills: [{ category: 'Programming Languages', name: 'TypeScript' }],
+        projects: [{ name: 'Resume Builder', technologies: 'React, MongoDB' }],
+        certifications: [{ name: 'AWS Dev', organization: 'AWS', issueDate: '2025' }],
+        additionalInformation: {
+          languages: ['English'],
+          achievements: ['Dean List'],
+          awards: ['Hackathon Winner'],
+          volunteerExperience: ['Mentor'],
+          interests: ['Open Source'],
+        },
+      }),
     });
     assert.equal(createRes.status, 201);
     const createdBody = await createRes.json();
     const resumeId = createdBody.data._id;
+    assert.equal(createdBody.data.profileImage, imageUrl);
+    assert.equal(createdBody.data.selectedTemplate, 'technical');
+    assert.equal(createdBody.data.templateId, 'technical');
+    assert.equal(createdBody.data.additionalInformation.awards[0], 'Hackathon Winner');
 
     const getRes = await fetch(`${baseUrl}/api/resumes/${resumeId}`, {
       headers: { Origin: origin, Cookie: cookieHeader() },
     });
     assert.equal(getRes.status, 200);
 
+    // Register a second user and confirm resumes & uploaded images are private to their owner
+    const otherEmail = `other-user-${Date.now()}@example.com`;
+    const otherReg = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Other User', email: otherEmail, password, acceptedTerms: true }),
+    });
+    assert.equal(otherReg.status, 201);
+    const otherCookies = (otherReg.headers.getSetCookie ? otherReg.headers.getSetCookie() : [])
+      .map((raw) => raw.split(';')[0])
+      .join('; ');
+    const crossUserResumeRes = await fetch(`${baseUrl}/api/resumes/${resumeId}`, {
+      headers: { Origin: origin, Cookie: otherCookies },
+    });
+    assert.equal(crossUserResumeRes.status, 404);
+    const crossUserImgRes = await fetch(`${baseUrl}${imageUrl}`, {
+      headers: { Origin: origin, Cookie: otherCookies },
+    });
+    assert.equal(crossUserImgRes.status, 404);
+
     const patchRes = await fetch(`${baseUrl}/api/resumes/${resumeId}`, {
       method: 'PATCH',
       headers: { Origin: origin, Cookie: cookieHeader(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: 'completed' }),
+      body: JSON.stringify({ status: 'completed', selectedTemplate: 'executive' }),
     });
     assert.equal(patchRes.status, 200);
+    const patchedBody = await patchRes.json();
+    assert.equal(patchedBody.data.selectedTemplate, 'executive');
+    assert.equal(patchedBody.data.templateId, 'executive');
 
     const delRes = await fetch(`${baseUrl}/api/resumes/${resumeId}`, {
       method: 'DELETE',

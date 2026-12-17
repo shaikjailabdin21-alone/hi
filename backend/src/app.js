@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import dotenv from 'dotenv';
 dotenv.config({ path: new URL('../.env', import.meta.url), quiet: true });
 import express from 'express';
@@ -6,7 +7,7 @@ import cookieParser from 'cookie-parser';
 import bcrypt from 'bcryptjs';
 import { rateLimit } from 'express-rate-limit';
 import { z, ZodError } from 'zod';
-import { User, Resume, Session } from './models.js';
+import { MediaAsset, Resume, Session, User } from './models.js';
 import { clearAuth, requireAuth, setAccess, setRefresh, sha, verifyRefreshToken } from './security.js';
 import { templates } from './templates.js';
 import mongoose from 'mongoose';
@@ -18,7 +19,7 @@ const corsMiddleware = createCorsMiddleware(process.env);
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(corsMiddleware);
 app.options(/.*/, corsMiddleware);
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '5mb' }));
 app.use(cookieParser());
 
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 25, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Too many attempts. Please wait a little and try again.' } });
@@ -133,19 +134,117 @@ app.patch('/api/users/password', requireAuth, authLimiter, asyncRoute(async (req
   ok(res, { message: 'Password changed. Please sign in again.' });
 }));
 
-const resumeFields = ['title', 'category', 'templateId', 'status', 'personalInformation', 'summary', 'education', 'experience', 'projects', 'skills', 'certifications', 'achievements', 'languages', 'additionalSections'];
+const MAX_PROFILE_IMAGE_BYTES = 2 * 1024 * 1024;
+
+function isMatchingImageSignature(buffer, mimeType) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 12) return false;
+  if (mimeType === 'image/jpeg') {
+    return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  }
+  if (mimeType === 'image/png') {
+    return buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
+  }
+  if (mimeType === 'image/webp') {
+    return buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP';
+  }
+  return false;
+}
+
+app.post('/api/uploads/profile-image', requireAuth, asyncRoute(async (req, res) => {
+  const { dataUrl } = z.object({
+    dataUrl: z.string().min(32).max(4 * 1024 * 1024),
+  }).parse(req.body);
+
+  const match = dataUrl.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/i);
+  if (!match) {
+    return fail(res, 400, 'Please upload a valid JPG, JPEG, PNG, or WEBP image.');
+  }
+
+  const normalizedMime = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+  const buffer = Buffer.from(match[2], 'base64');
+
+  if (!buffer.length || buffer.length > MAX_PROFILE_IMAGE_BYTES) {
+    return fail(res, 400, 'Profile image must be 2 MB or smaller.');
+  }
+  if (!isMatchingImageSignature(buffer, normalizedMime)) {
+    return fail(res, 400, 'Uploaded image content does not match JPG, PNG, or WEBP format.');
+  }
+
+  const token = crypto.randomBytes(24).toString('hex');
+  const asset = await MediaAsset.create({
+    userId: req.user.id,
+    token,
+    mimeType: normalizedMime,
+    size: buffer.length,
+    data: buffer,
+  });
+
+  ok(res, {
+    id: asset.token,
+    url: `/api/uploads/profile-image/${asset.token}`,
+    mimeType: asset.mimeType,
+    size: asset.size,
+  }, 201);
+}));
+
+app.get('/api/uploads/profile-image/:token', requireAuth, asyncRoute(async (req, res) => {
+  const { token } = req.params;
+  if (!/^[a-f0-9]{48}$/i.test(token)) {
+    return fail(res, 400, 'Invalid image token.');
+  }
+  const asset = await MediaAsset.findOne({ token, userId: req.user.id });
+  if (!asset) {
+    return fail(res, 404, 'Profile image not found.');
+  }
+  res.setHeader('Content-Type', asset.mimeType);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, max-age=31536000');
+  res.send(asset.data);
+}));
+
+app.delete('/api/uploads/profile-image/:token', requireAuth, asyncRoute(async (req, res) => {
+  const { token } = req.params;
+  if (!/^[a-f0-9]{48}$/i.test(token)) {
+    return fail(res, 400, 'Invalid image token.');
+  }
+  await MediaAsset.deleteOne({ token, userId: req.user.id });
+  ok(res, { deleted: true });
+}));
+
+const resumeFields = [
+  'title',
+  'category',
+  'templateId',
+  'selectedTemplate',
+  'status',
+  'personalInformation',
+  'profileImage',
+  'summary',
+  'education',
+  'experience',
+  'projects',
+  'skills',
+  'certifications',
+  'additionalInformation',
+  'achievements',
+  'languages',
+  'additionalSections',
+];
 const resumePayload = z.object({
   title: z.string().trim().min(1).max(120).optional(),
-  category: z.string().trim().min(1).max(80),
+  category: z.string().trim().min(1).max(80).default('Custom'),
   templateId: z.string().max(40).optional(),
+  selectedTemplate: z.string().max(40).optional(),
   status: z.enum(['draft', 'completed']).optional(),
   personalInformation: z.record(z.string(), z.unknown()).optional(),
+  profileImage: z.string().max(2048).optional(),
   summary: z.string().max(5000).optional(),
   education: z.array(object).max(50).optional(),
   experience: z.array(object).max(50).optional(),
   projects: z.array(object).max(50).optional(),
   skills: z.array(z.union([z.string().max(100), object])).max(200).optional(),
   certifications: z.array(object).max(50).optional(),
+  additionalInformation: z.record(z.string(), z.unknown()).optional(),
   achievements: z.array(object).max(50).optional(),
   languages: z.array(object).max(50).optional(),
   additionalSections: z.array(object).max(50).optional(),
@@ -153,10 +252,31 @@ const resumePayload = z.object({
 const resumeRouter = express.Router();
 resumeRouter.use(requireAuth);
 resumeRouter.get('/', asyncRoute(async (req, res) => { const docs = await Resume.find({ userId: req.user.id }).sort({ updatedAt: -1 }).limit(100); ok(res, docs); }));
-resumeRouter.post('/', asyncRoute(async (req, res) => { const data = resumePayload.parse(req.body); const doc = await Resume.create({ ...data, userId: req.user.id }); ok(res, doc, 201); }));
+resumeRouter.post('/', asyncRoute(async (req, res) => {
+  const data = resumePayload.parse(req.body);
+  const chosenTemplate = data.selectedTemplate || data.templateId || 'modern';
+  const doc = await Resume.create({
+    ...data,
+    templateId: chosenTemplate,
+    selectedTemplate: chosenTemplate,
+    userId: req.user.id,
+  });
+  ok(res, doc, 201);
+}));
 resumeRouter.param('id', (req, res, next, id) => { if (!/^[a-f\d]{24}$/i.test(id)) return fail(res, 400, 'Invalid resume ID.'); next(); });
 resumeRouter.get('/:id', asyncRoute(async (req, res) => { const doc = await Resume.findOne({ _id: req.params.id, userId: req.user.id }); if (!doc) return fail(res, 404, 'Resume not found.'); ok(res, doc); }));
-resumeRouter.patch('/:id', asyncRoute(async (req, res) => { const data = resumePayload.partial().parse(req.body); const update = Object.fromEntries(Object.entries(data).filter(([key]) => resumeFields.includes(key))); const doc = await Resume.findOneAndUpdate({ _id: req.params.id, userId: req.user.id }, { $set: update }, { returnDocument: 'after', runValidators: true }); if (!doc) return fail(res, 404, 'Resume not found.'); ok(res, doc); }));
+resumeRouter.patch('/:id', asyncRoute(async (req, res) => {
+  const data = resumePayload.partial().parse(req.body);
+  const update = Object.fromEntries(Object.entries(data).filter(([key]) => resumeFields.includes(key)));
+  const chosenTemplate = update.selectedTemplate || update.templateId;
+  if (chosenTemplate) {
+    update.templateId = chosenTemplate;
+    update.selectedTemplate = chosenTemplate;
+  }
+  const doc = await Resume.findOneAndUpdate({ _id: req.params.id, userId: req.user.id }, { $set: update }, { returnDocument: 'after', runValidators: true });
+  if (!doc) return fail(res, 404, 'Resume not found.');
+  ok(res, doc);
+}));
 resumeRouter.post('/:id/duplicate', asyncRoute(async (req, res) => { const src = await Resume.findOne({ _id: req.params.id, userId: req.user.id }); if (!src) return fail(res, 404, 'Resume not found.'); const raw = src.toObject(); delete raw._id; delete raw.createdAt; delete raw.updatedAt; delete raw.__v; raw.title = `${src.title} (copy)`.slice(0, 120); const copy = await Resume.create(raw); ok(res, copy, 201); }));
 resumeRouter.delete('/:id', asyncRoute(async (req, res) => { const doc = await Resume.findOneAndDelete({ _id: req.params.id, userId: req.user.id }); if (!doc) return fail(res, 404, 'Resume not found.'); ok(res, { id: req.params.id }); }));
 app.use('/api/resumes', resumeRouter);
