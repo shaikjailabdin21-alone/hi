@@ -204,12 +204,44 @@ test('CORS preflight and origin enforcement work for dev and production configur
     assert.equal(devExternalBlocked.status, 403);
     assert.equal(devExternalBlocked.headers.get('access-control-allow-origin'), null);
 
-    // 2. Health endpoint
+    // 2. Root and Health endpoints accurately reflect DB disconnected state before connect
     const health = await fetch(`${baseUrl}/api/health`, {
       headers: { Origin: 'http://localhost:5173' },
     });
     assert.equal(health.status, 200);
     assert.equal(health.headers.get('access-control-allow-origin'), 'http://localhost:5173');
+    const healthJson = await health.json();
+    assert.deepEqual(healthJson, {
+      success: true,
+      message: 'Resume Builder API is running',
+      database: 'disconnected',
+    });
+
+    const rootRes = await fetch(`${baseUrl}/`, { headers: { Origin: 'http://localhost:5173' } });
+    assert.equal(rootRes.status, 200);
+    const apiBaseRes = await fetch(`${baseUrl}/api`, { headers: { Origin: 'http://localhost:5173' } });
+    assert.equal(apiBaseRes.status, 200);
+
+    // Duplicate /api/api prefix collapses cleanly instead of 404
+    const dupPrefixRes = await fetch(`${baseUrl}/api/api/templates`, {
+      headers: { Origin: 'http://localhost:5173' },
+    });
+    assert.equal(dupPrefixRes.status, 200);
+
+    // Unknown route returns proper 404 JSON
+    const missingRes = await fetch(`${baseUrl}/api/does-not-exist-check`, {
+      headers: { Origin: 'http://localhost:5173' },
+    });
+    assert.equal(missingRes.status, 404);
+    assert.equal((await missingRes.json()).message, 'This endpoint does not exist.');
+
+    // Malformed JSON payload returns 400 instead of 500
+    const badJsonRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { Origin: 'http://localhost:5173', 'Content-Type': 'application/json' },
+      body: '{"email":',
+    });
+    assert.equal(badJsonRes.status, 400);
 
     // 3. Production mode blocks unauthorized origins and allows configured CLIENT_ORIGIN
     process.env.NODE_ENV = 'production';
@@ -361,6 +393,17 @@ test('End-to-end Auth (No OTP) and Resume CRUD APIs with Origin and Cookies', as
       headers: { Origin: origin, Cookie: oldCookieHeader },
     });
     assert.equal(replayRefresh.status, 401);
+
+    // Connected health endpoint reports database: "connected"
+    const liveHealthRes = await fetch(`${baseUrl}/api/health`, {
+      headers: { Origin: origin },
+    });
+    assert.equal(liveHealthRes.status, 200);
+    assert.deepEqual(await liveHealthRes.json(), {
+      success: true,
+      message: 'Resume Builder API is running',
+      database: 'connected',
+    });
 
     // Protected API access succeeds with refreshed cookies
     const meRes = await fetch(`${baseUrl}/api/auth/me`, {

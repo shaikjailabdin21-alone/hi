@@ -5,7 +5,7 @@ const DEV_DEFAULT_ORIGINS = [
   'http://127.0.0.1:5173',
 ];
 
-const ORIGIN_ENV_KEYS = ['CLIENT_ORIGIN'];
+const ORIGIN_ENV_KEYS = ['CLIENT_ORIGIN', 'CORS_ORIGINS', 'CORS_ORIGIN', 'FRONTEND_URL'];
 
 export function normalizeOrigin(rawOrigin) {
   if (!rawOrigin || typeof rawOrigin !== 'string') return null;

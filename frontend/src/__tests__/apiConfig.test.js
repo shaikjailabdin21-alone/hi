@@ -22,6 +22,12 @@ describe('Frontend API Configuration & CORS Client', () => {
     expect(
       resolveApiBaseUrl({ DEV: false, PROD: true, VITE_API_URL: 'https://api.fullnesslabs.com/api/' })
     ).toBe('https://api.fullnesslabs.com/api');
+    expect(
+      resolveApiBaseUrl({ DEV: false, PROD: true, VITE_API_URL: 'https://hi-pzad.onrender.com' })
+    ).toBe('https://hi-pzad.onrender.com/api');
+    expect(
+      resolveApiBaseUrl({ DEV: false, PROD: true, VITE_API_URL: 'https://hi-pzad.onrender.com/api/api/' })
+    ).toBe('https://hi-pzad.onrender.com/api');
   });
 
   it('uses /api proxy on non-localhost dev hosts and prevents localhost leakage in production', () => {
@@ -38,6 +44,9 @@ describe('Frontend API Configuration & CORS Client', () => {
 
       vi.stubGlobal('location', { ...origLocation, hostname: '192.168.1.42' });
       expect(resolveApiBaseUrl({ DEV: true, PROD: false })).toBe('/api');
+
+      vi.stubGlobal('location', { ...origLocation, hostname: 'fullnesslabs.netlify.app' });
+      expect(resolveApiBaseUrl({ DEV: false, PROD: true })).toBe('https://hi-pzad.onrender.com/api');
 
       vi.stubGlobal('location', { ...origLocation, hostname: 'app.fullnesslabs.tech' });
       expect(
@@ -68,6 +77,11 @@ describe('Frontend API Configuration & CORS Client', () => {
     expect(resumes).toEqual([{ _id: 'r1' }]);
     expect(calls[0].opts.credentials).toBe('include');
     expect(calls[1].url).toMatch(/\/auth\/refresh$/);
+
+    // Passing accidental /api/ prefix does not duplicate /api/api
+    await request('/api/templates');
+    expect(calls[3].url).not.toContain('/api/api/');
+    expect(calls[3].url).toMatch(/\/api\/templates$/);
   });
 
   it('throws meaningful error on network/CORS failure without falling back to localStorage', async () => {

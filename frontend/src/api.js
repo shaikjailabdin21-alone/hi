@@ -8,6 +8,30 @@ function isLoopbackUrl(urlString) {
   }
 }
 
+const RENDER_BACKEND_API_URL = 'https://hi-pzad.onrender.com/api';
+
+function normalizeApiUrlString(rawUrl) {
+  let clean = rawUrl.trim().replace(/\/+$/, '');
+  clean = clean.replace(/(\/api){2,}$/i, '/api');
+  if (/^https?:\/\//i.test(clean)) {
+    try {
+      const parsed = new URL(clean);
+      const pathname = parsed.pathname.replace(/\/+$/, '');
+      if (!pathname || pathname === '') {
+        parsed.pathname = '/api';
+      } else if (!pathname.endsWith('/api')) {
+        parsed.pathname = `${pathname}/api`;
+      } else {
+        parsed.pathname = pathname;
+      }
+      return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
+    } catch {
+      return clean;
+    }
+  }
+  return clean;
+}
+
 export function resolveApiBaseUrl(env = import.meta.env) {
   const configured = typeof env?.VITE_API_URL === 'string' ? env.VITE_API_URL.trim() : '';
   const browserHostname =
@@ -19,7 +43,7 @@ export function resolveApiBaseUrl(env = import.meta.env) {
     browserHostname === 'localhost' || browserHostname === '127.0.0.1' || browserHostname === '::1';
 
   if (configured) {
-    const clean = configured.replace(/\/+$/, '');
+    const clean = normalizeApiUrlString(configured);
     if (env?.DEV && browserHostname && !isBrowserLocalhost && isLoopbackUrl(clean)) {
       try {
         const targetHost = new URL(clean).hostname.replace(/^\[|\]$/g, '').toLowerCase();
@@ -32,7 +56,7 @@ export function resolveApiBaseUrl(env = import.meta.env) {
     }
     if (env?.PROD && isLoopbackUrl(clean)) {
       if (!browserHostname || !isBrowserLoopback) {
-        return '/api';
+        return browserHostname.endsWith('.netlify.app') ? RENDER_BACKEND_API_URL : '/api';
       }
       try {
         const targetHost = new URL(clean).hostname.replace(/^\[|\]$/g, '').toLowerCase();
@@ -47,6 +71,9 @@ export function resolveApiBaseUrl(env = import.meta.env) {
   }
 
   if (env?.PROD) {
+    if (browserHostname.endsWith('.netlify.app')) {
+      return RENDER_BACKEND_API_URL;
+    }
     // Never fall back to localhost in production builds; use same-origin /api reverse proxy path
     return '/api';
   }
@@ -76,6 +103,11 @@ async function refreshSession() {
 
 export async function request(path, options = {}) {
   const { _retried = false, ...fetchOptions } = options;
+  const cleanPath = String(path || '').startsWith('/api/')
+    ? String(path).slice(4)
+    : path === '/api'
+      ? ''
+      : path;
   const headers = {
     ...(fetchOptions.body ? { 'Content-Type': 'application/json' } : {}),
     ...fetchOptions.headers,
@@ -83,7 +115,7 @@ export async function request(path, options = {}) {
 
   let response;
   try {
-    response = await fetch(`${API}${path}`, {
+    response = await fetch(`${API}${cleanPath}`, {
       credentials: 'include',
       ...fetchOptions,
       headers,

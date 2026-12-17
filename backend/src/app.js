@@ -21,6 +21,13 @@ app.use(corsMiddleware);
 app.options(/.*/, corsMiddleware);
 app.use(express.json({ limit: '5mb' }));
 app.use(cookieParser());
+app.use((req, _res, next) => {
+  // Collapse accidental duplicate /api/api prefixes caused by misconfigured client base URLs
+  if (req.url === '/api/api' || req.url.startsWith('/api/api/')) {
+    req.url = req.url.replace(/^\/api\/api(?=\/|$)/, '/api');
+  }
+  next();
+});
 
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 25, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Too many attempts. Please wait a little and try again.' } });
 const refreshLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 120, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Too many session checks. Please wait a little and try again.' } });
@@ -31,8 +38,16 @@ const ok = (res, data, status = 200) => res.status(status).json({ success: true,
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
 const asyncRoute = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const publicUser = user => ({ id: user._id, name: user.name, email: user.email, profile: user.profile, createdAt: user.createdAt });
+const healthPayload = () => ({
+  success: true,
+  message: 'Resume Builder API is running',
+  database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
+});
 
-app.get('/api/health', (_req, res) => ok(res, { status: 'ok', db: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected' }));
+app.get('/', (_req, res) => res.status(200).json(healthPayload()));
+app.get('/api', (_req, res) => res.status(200).json(healthPayload()));
+app.get('/health', (_req, res) => res.status(200).json(healthPayload()));
+app.get('/api/health', (_req, res) => res.status(200).json(healthPayload()));
 
 app.post('/api/auth/register', authLimiter, asyncRoute(async (req, res) => {
   const data = z.object({
@@ -290,9 +305,25 @@ app.post('/api/ai/analyze', requireAuth, asyncRoute(async (req, res) => { const 
 
 app.use((req, res) => fail(res, 404, 'This endpoint does not exist.'));
 app.use((err, req, res, _next) => {
-  if (err instanceof ZodError) return res.status(400).json({ success: false, message: 'Please check the information you entered.', errors: err.issues.map(i => ({ field: i.path.join('.'), message: i.message })) });
-  if (err?.name === 'ValidationError' || err?.name === 'CastError') return fail(res, 400, 'Please check the information you entered.');
-  if (err?.code === 11000) return fail(res, 409, 'An account with this email already exists.');
+  if (err?.type === 'entity.parse.failed' || err instanceof SyntaxError) {
+    return fail(res, 400, 'Invalid JSON request payload.');
+  }
+  if (err instanceof ZodError) {
+    return res.status(400).json({
+      success: false,
+      message: 'Please check the information you entered.',
+      errors: err.issues.map(i => ({ field: i.path.join('.'), message: i.message })),
+    });
+  }
+  if (err?.name === 'ValidationError' || err?.name === 'CastError') {
+    return fail(res, 400, 'Please check the information you entered.');
+  }
+  if (err?.code === 11000) {
+    return fail(res, 409, 'An account with this email already exists.');
+  }
+  if (err?.name === 'MongoServerSelectionError' || err?.name === 'MongoNetworkError') {
+    return fail(res, 503, 'Database service temporarily unavailable. Please try again.');
+  }
   const isProd = String(process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
   if (!isProd) console.error('Request failed:', err?.name || 'Error', err?.status || 500);
   const exposedMessage = err.expose ? (!isProd && err.devHint ? `${err.message} (${err.devHint})` : err.message) : 'Something went wrong. Please try again.';
