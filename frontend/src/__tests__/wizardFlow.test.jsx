@@ -91,8 +91,13 @@ describe('Step-by-Step Resume Builder Wizard & Exports', () => {
       expect(screen.getByText(/Good to see you, Jordan\./i)).toBeTruthy();
     });
 
-    // Dashboard -> Create Resume -> opens Step 1 Personal Information immediately
-    fireEvent.click(screen.getByRole('button', { name: /Create a resume/i }));
+    // Dashboard top-actions Create Resume button -> opens Step 1 Personal Information immediately
+    const topActions = document.querySelector('.top-actions');
+    const createBtn = Array.from(topActions.querySelectorAll('button')).find((b) =>
+      b.textContent.includes('Create Resume')
+    );
+    expect(createBtn).toBeTruthy();
+    fireEvent.click(createBtn);
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Personal Information/i })).toBeTruthy();
     });
@@ -200,7 +205,7 @@ describe('Step-by-Step Resume Builder Wizard & Exports', () => {
     const interestsInput = screen.getByLabelText('Interests');
     fireEvent.change(interestsInput, { target: { value: 'Distributed systems' } });
     fireEvent.keyDown(interestsInput, { key: 'Enter' });
-    fireEvent.click(screen.getByRole('button', { name: /Preview Resume/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Next$/i }));
 
     // Step 9: Final Resume Preview + 5 Final Action Buttons
     await waitFor(() => {

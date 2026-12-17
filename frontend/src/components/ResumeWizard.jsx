@@ -473,57 +473,66 @@ export default function ResumeWizard({
               </div>
             )}
 
-            <div className="wizard-step-body">
-              {step === 1 && (
-                <StepPersonalInfo
-                  resume={resume}
-                  patchResume={patchResume}
-                  setPersonalField={setPersonalField}
-                  onImproveSummary={handleImproveSummary}
-                  aiBusy={aiBusy}
-                />
-              )}
+            <form
+              className="wizard-form-shell"
+              noValidate
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleNext();
+              }}
+            >
+              <div className="wizard-step-body">
+                {step === 1 && (
+                  <StepPersonalInfo
+                    resume={resume}
+                    patchResume={patchResume}
+                    setPersonalField={setPersonalField}
+                    onImproveSummary={handleImproveSummary}
+                    aiBusy={aiBusy}
+                  />
+                )}
 
-              {step === 2 && (
-                <StepProfilePicture
-                  resume={resume}
-                  patchResume={patchResume}
-                  persistResume={persistResume}
-                  toast={toast}
-                />
-              )}
+                {step === 2 && (
+                  <StepProfilePicture
+                    resume={resume}
+                    patchResume={patchResume}
+                    persistResume={persistResume}
+                    toast={toast}
+                  />
+                )}
 
-              {step === 3 && <StepEducation resume={resume} patchResume={patchResume} />}
+                {step === 3 && <StepEducation resume={resume} patchResume={patchResume} />}
 
-              {step === 4 && <StepExperience resume={resume} patchResume={patchResume} />}
+                {step === 4 && <StepExperience resume={resume} patchResume={patchResume} />}
 
-              {step === 5 && <StepTechnicalSkills resume={resume} patchResume={patchResume} />}
+                {step === 5 && <StepTechnicalSkills resume={resume} patchResume={patchResume} />}
 
-              {step === 6 && <StepProjects resume={resume} patchResume={patchResume} />}
+                {step === 6 && <StepProjects resume={resume} patchResume={patchResume} />}
 
-              {step === 7 && <StepCertifications resume={resume} patchResume={patchResume} />}
+                {step === 7 && <StepCertifications resume={resume} patchResume={patchResume} />}
 
-              {step === 8 && <StepAdditionalInfo resume={resume} patchResume={patchResume} />}
-            </div>
+                {step === 8 && <StepAdditionalInfo resume={resume} patchResume={patchResume} />}
+              </div>
 
-            <div className="editor-nav wizard-nav">
-              <button type="button" className="btn-outline compact" disabled={step === 1} onClick={handlePrevious}>
-                <ChevronLeft size={15} /> Previous
-              </button>
+              <div className="editor-nav wizard-nav">
+                <button type="button" className="btn-outline compact" disabled={step === 1} onClick={handlePrevious}>
+                  <ChevronLeft size={15} /> Previous
+                </button>
 
-              <button
-                type="button"
-                className="btn-outline compact"
-                disabled={saveState === 'saving'}
-                onClick={handleSaveProgress}
-              >
-                <Save size={14} /> {saveState === 'saving' ? 'Saving…' : 'Save Progress'}
-              </button>
+                <button
+                  type="button"
+                  className="btn-outline compact"
+                  disabled={saveState === 'saving'}
+                  onClick={handleSaveProgress}
+                >
+                  <Save size={14} /> {saveState === 'saving' ? 'Saving…' : 'Save Progress'}
+                </button>
 
-              <button type="button" className="btn-primary compact" onClick={handleNext}>
-                {step === 8 ? 'Preview Resume' : 'Next'} <ArrowRight size={15} />
-              </button>
-            </div>
+                <button type="submit" className="btn-primary compact">
+                  Next <ArrowRight size={15} />
+                </button>
+              </div>
+            </form>
 
             <div className="editor-credit">
               DESIGN &amp; DEVELOPER: <b>SHAIK.JAILABDIN</b> · <a href="https://fullnesslabs.tech/">fullness labs</a>
