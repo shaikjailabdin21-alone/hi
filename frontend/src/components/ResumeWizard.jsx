@@ -6,6 +6,7 @@ import {
   Check,
   ChevronLeft,
   Download,
+  Eye,
   FileText,
   Image as ImageIcon,
   LayoutTemplate,
@@ -16,6 +17,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { api } from '../api.js';
 import { downloadResumeDocx } from '../utils/docxExport.js';
@@ -23,10 +25,11 @@ import {
   ADDITIONAL_GROUPS,
   SKILL_CATEGORIES,
   TEMPLATES,
-  WIZARD_STEPS,
   computeWizardProgress,
   getCompletedStepIds,
+  getWizardStepsForPurpose,
   normalizeResumeData,
+  resolvePurpose,
   validateStepData,
 } from '../utils/resumeModel.js';
 import ResumePaper, { AuthenticatedImage } from './ResumePaper.jsx';
@@ -111,6 +114,7 @@ export default function ResumeWizard({
   const [aiBusy, setAiBusy] = useState(false);
   const [docxBusy, setDocxBusy] = useState(false);
   const [showEditJump, setShowEditJump] = useState(false);
+  const [fullPreviewModal, setFullPreviewModal] = useState(false);
 
   // Refs to ensure auto-save never spawns duplicate MongoDB documents
   const latestResumeRef = useRef(resume);
@@ -240,15 +244,20 @@ export default function ResumeWizard({
     }));
   };
 
-  const currentStepMeta = WIZARD_STEPS.find((s) => s.id === step) || WIZARD_STEPS[0];
-  const completedSteps = getCompletedStepIds(resume);
-  const progressPercent = computeWizardProgress(step, completedSteps);
+  const purpose = resolvePurpose(resume.resumePurpose || resume.category);
+  const steps = getWizardStepsForPurpose(purpose.id);
+  const totalSteps = steps.length;
+  const clampedStep = Math.max(1, Math.min(totalSteps, step));
+  const currentStepMeta = steps.find((s) => s.id === clampedStep) || steps[0];
+  const completedSteps = getCompletedStepIds(resume, steps);
+  const progressPercent = computeWizardProgress(clampedStep, completedSteps, totalSteps);
+  const previewStepId = steps[steps.length - 1]?.id || totalSteps;
 
   const goToStep = async (targetStep) => {
-    if (targetStep === step) return;
-    if (targetStep > step) {
-      for (let checkId = step; checkId < targetStep; checkId += 1) {
-        const result = validateStepData(checkId, latestResumeRef.current);
+    if (targetStep === clampedStep) return;
+    if (targetStep > clampedStep) {
+      for (let checkId = clampedStep; checkId < targetStep; checkId += 1) {
+        const result = validateStepData(checkId, latestResumeRef.current, steps);
         if (!result.valid) {
           setStep(checkId);
           setStepError(result.message);
@@ -270,7 +279,7 @@ export default function ResumeWizard({
   };
 
   const handleNext = async () => {
-    const validation = validateStepData(step, latestResumeRef.current);
+    const validation = validateStepData(clampedStep, latestResumeRef.current, steps);
     if (!validation.valid) {
       setStepError(validation.message);
       toast?.(validation.message, true);
@@ -281,19 +290,19 @@ export default function ResumeWizard({
       clearTimeout(autoSaveTimerRef.current);
       autoSaveTimerRef.current = null;
     }
-    const nextStep = Math.min(9, step + 1);
+    const nextStep = Math.min(totalSteps, clampedStep + 1);
     setStep(nextStep);
     await persistResume();
   };
 
   const handlePrevious = async () => {
     setStepError('');
-    if (step <= 1) return;
+    if (clampedStep <= 1) return;
     if (autoSaveTimerRef.current) {
       clearTimeout(autoSaveTimerRef.current);
       autoSaveTimerRef.current = null;
     }
-    setStep(step - 1);
+    setStep(clampedStep - 1);
     if (dirtyRef.current) {
       persistResume();
     }
@@ -371,7 +380,7 @@ export default function ResumeWizard({
           ? `Saved${lastSavedAt ? ` · ${lastSavedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}`
           : 'Auto-save ready';
 
-  const isPreviewStep = step === 9;
+  const isPreviewStep = currentStepMeta.key === 'preview';
 
   return (
     <div className="editor-app">
@@ -394,11 +403,13 @@ export default function ResumeWizard({
               </button>
             )}
           </span>
-          <span>{resume.title || 'Untitled resume'}</span>
+          <span>
+            {resume.title || 'Untitled resume'} · <small className="editor-purpose-pill">{purpose.title}</small>
+          </span>
         </div>
 
         <div className="editor-actions">
-          <button type="button" className="btn-outline compact hide-mobile" onClick={() => goToStep(9)}>
+          <button type="button" className="btn-outline compact hide-mobile" onClick={() => goToStep(previewStepId)}>
             <LayoutTemplate size={15} /> Preview
           </button>
           <button type="button" className="btn-outline compact" onClick={handleDownloadPdf}>
@@ -417,9 +428,9 @@ export default function ResumeWizard({
 
       <div className="wizard-stepper" role="navigation" aria-label="Resume builder steps">
         <div className="wizard-stepper-inner">
-          {WIZARD_STEPS.map((s) => {
+          {steps.map((s) => {
             const done = completedSteps.has(s.id);
-            const active = step === s.id;
+            const active = clampedStep === s.id;
             return (
               <button
                 key={s.id}
@@ -436,7 +447,7 @@ export default function ResumeWizard({
         </div>
         <div className="wizard-progress-meta">
           <span>
-            Step {step} of {WIZARD_STEPS.length}
+            Step {clampedStep} of {totalSteps}
           </span>
           <b>{progressPercent}% complete</b>
         </div>
@@ -461,7 +472,7 @@ export default function ResumeWizard({
           <aside className={`editor-form ${mobilePreview ? 'hide-on-mobile' : ''}`}>
             <div className="step-header-block">
               <span className="eyebrow">
-                STEP {step} OF {WIZARD_STEPS.length}
+                STEP {clampedStep} OF {totalSteps} · {purpose.title.toUpperCase()}
               </span>
               <h1>{currentStepMeta.title}</h1>
               <p className="editor-subtitle">{currentStepMeta.subtitle}</p>
@@ -482,9 +493,10 @@ export default function ResumeWizard({
               }}
             >
               <div className="wizard-step-body">
-                {step === 1 && (
+                {currentStepMeta.key === 'personal' && (
                   <StepPersonalInfo
                     resume={resume}
+                    purpose={purpose}
                     patchResume={patchResume}
                     setPersonalField={setPersonalField}
                     onImproveSummary={handleImproveSummary}
@@ -492,7 +504,7 @@ export default function ResumeWizard({
                   />
                 )}
 
-                {step === 2 && (
+                {currentStepMeta.key === 'photo' && (
                   <StepProfilePicture
                     resume={resume}
                     patchResume={patchResume}
@@ -501,34 +513,36 @@ export default function ResumeWizard({
                   />
                 )}
 
-                {step === 3 && <StepEducation resume={resume} patchResume={patchResume} />}
+                {currentStepMeta.key === 'education' && <StepEducation resume={resume} patchResume={patchResume} />}
 
-                {step === 4 && <StepExperience resume={resume} patchResume={patchResume} />}
+                {currentStepMeta.key === 'experience' && <StepExperience resume={resume} patchResume={patchResume} />}
 
-                {step === 5 && <StepTechnicalSkills resume={resume} patchResume={patchResume} />}
+                {currentStepMeta.key === 'skills' && <StepTechnicalSkills resume={resume} patchResume={patchResume} />}
 
-                {step === 6 && <StepProjects resume={resume} patchResume={patchResume} />}
+                {currentStepMeta.key === 'projects' && <StepProjects resume={resume} patchResume={patchResume} />}
 
-                {step === 7 && <StepCertifications resume={resume} patchResume={patchResume} />}
+                {currentStepMeta.key === 'certifications' && <StepCertifications resume={resume} patchResume={patchResume} />}
 
-                {step === 8 && <StepAdditionalInfo resume={resume} patchResume={patchResume} />}
+                {currentStepMeta.key === 'additional' && (
+                  <StepAdditionalInfo resume={resume} purpose={purpose} patchResume={patchResume} />
+                )}
               </div>
 
               <div className="editor-nav wizard-nav">
-                <button type="button" className="btn-outline compact" disabled={step === 1} onClick={handlePrevious}>
+                <button type="button" className="btn-outline" disabled={clampedStep === 1} onClick={handlePrevious}>
                   <ChevronLeft size={15} /> Previous
                 </button>
 
                 <button
                   type="button"
-                  className="btn-outline compact"
+                  className="btn-outline"
                   disabled={saveState === 'saving'}
                   onClick={handleSaveProgress}
                 >
                   <Save size={14} /> {saveState === 'saving' ? 'Saving…' : 'Save Progress'}
                 </button>
 
-                <button type="submit" className="btn-primary compact">
+                <button type="submit" className="btn-primary">
                   Next <ArrowRight size={15} />
                 </button>
               </div>
@@ -591,7 +605,7 @@ export default function ResumeWizard({
                   </button>
                   {showEditJump && (
                     <div className="edit-jump-menu">
-                      {WIZARD_STEPS.slice(0, 8).map((s) => (
+                      {steps.slice(0, -1).map((s) => (
                         <button key={s.id} type="button" onClick={() => goToStep(s.id)}>
                           {s.id}. {s.title}
                         </button>
@@ -599,6 +613,10 @@ export default function ResumeWizard({
                     </div>
                   )}
                 </div>
+
+                <button type="button" className="btn-outline compact" onClick={() => setFullPreviewModal(true)}>
+                  <Eye size={14} /> Preview Resume
+                </button>
 
                 <label className="complete-toggle final-complete-toggle">
                   <input
@@ -644,11 +662,46 @@ export default function ResumeWizard({
           </div>
         </section>
       </div>
+
+      {fullPreviewModal && (
+        <div
+          className="template-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Full resume preview"
+          onClick={() => setFullPreviewModal(false)}
+        >
+          <div className="template-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="template-modal-head">
+              <div>
+                <b>{resume.personalInformation.fullName || resume.title || 'Resume Preview'}</b>
+                <small>{purpose.title}</small>
+              </div>
+              <div className="template-modal-actions">
+                <button type="button" className="btn-primary compact" onClick={handleDownloadPdf}>
+                  <Download size={14} /> Download PDF
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Close resume preview"
+                  onClick={() => setFullPreviewModal(false)}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+            <div className="template-modal-body">
+              <ResumePaper resume={resume} template={resume.selectedTemplate || resume.templateId || 'modern'} />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-function StepPersonalInfo({ resume, patchResume, setPersonalField, onImproveSummary, aiBusy }) {
+function StepPersonalInfo({ resume, purpose, patchResume, setPersonalField, onImproveSummary, aiBusy }) {
   const info = resume.personalInformation;
   return (
     <div className="editor-fields">
@@ -741,12 +794,12 @@ function StepPersonalInfo({ resume, patchResume, setPersonalField, onImproveSumm
       </div>
 
       <label className="form-field">
-        Professional Summary
+        {purpose?.summaryLabel || 'Professional Summary'}
         <textarea
           rows="4"
           value={resume.summary || info.summary || ''}
           onChange={(e) => setPersonalField('summary', e.target.value)}
-          placeholder="Concise summary of your experience, core strengths, and impact."
+          placeholder={purpose?.summaryPlaceholder || 'Concise summary of your experience, core strengths, and impact.'}
         />
       </label>
 
@@ -1480,9 +1533,14 @@ function StepCertifications({ resume, patchResume }) {
   );
 }
 
-function StepAdditionalInfo({ resume, patchResume }) {
+function StepAdditionalInfo({ resume, purpose, patchResume }) {
   const [drafts, setDrafts] = useState({});
   const additional = resume.additionalInformation;
+  const preferredKeys = purpose?.additionalKeys || ADDITIONAL_GROUPS.map((g) => g.key);
+  const orderedGroups = [
+    ...preferredKeys.map((k) => ADDITIONAL_GROUPS.find((g) => g.key === k)).filter(Boolean),
+    ...ADDITIONAL_GROUPS.filter((g) => !preferredKeys.includes(g.key)),
+  ];
 
   const addItem = (groupKey, rawValue) => {
     const clean = String(rawValue || '').trim();
@@ -1513,7 +1571,7 @@ function StepAdditionalInfo({ resume, patchResume }) {
 
   return (
     <div className="skills-wizard-list">
-      {ADDITIONAL_GROUPS.map((group) => {
+      {orderedGroups.map((group) => {
         const items = additional[group.key] || [];
         const val = drafts[group.key] || '';
         return (

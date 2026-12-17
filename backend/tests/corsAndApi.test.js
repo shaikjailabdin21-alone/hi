@@ -406,7 +406,8 @@ test('End-to-end Auth (No OTP) and Resume CRUD APIs with Origin and Cookies', as
       headers: { Origin: origin, Cookie: cookieHeader(), 'Content-Type': 'application/json' },
       body: JSON.stringify({
         title: 'Wizard Verified Resume',
-        category: 'software-developer',
+        category: 'IT & Software Developer Resume',
+        resumePurpose: 'software',
         selectedTemplate: 'technical',
         profileImage: imageUrl,
         personalInformation: {
@@ -437,6 +438,7 @@ test('End-to-end Auth (No OTP) and Resume CRUD APIs with Origin and Cookies', as
     assert.equal(createRes.status, 201);
     const createdBody = await createRes.json();
     const resumeId = createdBody.data._id;
+    assert.equal(createdBody.data.resumePurpose, 'software');
     assert.equal(createdBody.data.profileImage, imageUrl);
     assert.equal(createdBody.data.selectedTemplate, 'technical');
     assert.equal(createdBody.data.templateId, 'technical');

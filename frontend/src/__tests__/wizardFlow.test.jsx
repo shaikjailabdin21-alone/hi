@@ -3,8 +3,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import App from '../App.jsx';
 import { generateResumeDocxBytes } from '../utils/docxExport.js';
+import {
+  RESUME_PURPOSES,
+  TEMPLATES,
+  getWizardStepsForPurpose,
+  resolvePurpose,
+} from '../utils/resumeModel.js';
 
-describe('Step-by-Step Resume Builder Wizard & Exports', () => {
+describe('Smart Purpose, Template Selection, Step-by-Step Wizard & Exports', () => {
   const originalFetch = globalThis.fetch;
   const originalScrollTo = window.scrollTo;
   const originalPrint = window.print;
@@ -28,17 +34,49 @@ describe('Step-by-Step Resume Builder Wizard & Exports', () => {
     vi.restoreAllMocks();
   });
 
-  it('walks through all 9 steps, validates inputs, auto-saves without duplicating records, switches templates, and exports PDF & DOCX', async () => {
+  it('provides all 10 resume purposes with tailored dynamic step forms and distinct templates', () => {
+    expect(RESUME_PURPOSES.map((p) => p.title)).toEqual([
+      'Student Resume',
+      'Internship Resume',
+      'Engineering Resume',
+      'IT & Software Developer Resume',
+      'Fresher Resume',
+      'Professional Job Resume',
+      'Academic Resume',
+      'Government Job Resume',
+      'Experienced Candidate Resume',
+      'Custom Resume',
+    ]);
+    expect(TEMPLATES.length).toBeGreaterThanOrEqual(6);
+
+    const studentSteps = getWizardStepsForPurpose('student');
+    expect(studentSteps.some((s) => s.title === 'Academic Projects')).toBe(true);
+    expect(resolvePurpose('student').summaryLabel).toBe('Career Objective');
+
+    const internshipSteps = getWizardStepsForPurpose('internship');
+    expect(internshipSteps.some((s) => /Coursework/i.test(s.title))).toBe(true);
+
+    const engineeringSteps = getWizardStepsForPurpose('engineering');
+    expect(engineeringSteps.some((s) => /Engineering Skills/i.test(s.title))).toBe(true);
+
+    const itSteps = getWizardStepsForPurpose('software');
+    expect(itSteps[2].key).toBe('skills');
+    expect(itSteps[3].key).toBe('experience');
+
+    const profSteps = getWizardStepsForPurpose('professional');
+    expect(profSteps[2].key).toBe('experience');
+    expect(profSteps.find((s) => s.key === 'projects')).toBeUndefined();
+  });
+
+  it('walks through Purpose Selection -> Template Selection -> Dynamic Wizard -> Live Preview -> Save & PDF/DOCX Export', async () => {
     let savedDoc = null;
     let createCount = 0;
     let updateCount = 0;
-    const calls = [];
 
     globalThis.fetch = vi.fn(async (url, opts) => {
       const target = String(url);
       const method = opts?.method || 'GET';
       const body = opts?.body ? JSON.parse(opts.body) : null;
-      calls.push({ url: target, method, body });
 
       if (target.endsWith('/auth/me')) {
         return new Response(
@@ -82,6 +120,9 @@ describe('Step-by-Step Resume Builder Wizard & Exports', () => {
         };
         return new Response(JSON.stringify({ success: true, data: savedDoc }), { status: 200 });
       }
+      if (target.endsWith('/resumes/res123456789012345678901') && method === 'GET') {
+        return new Response(JSON.stringify({ success: true, data: savedDoc }), { status: 200 });
+      }
       return new Response(JSON.stringify({ success: true, data: {} }), { status: 200 });
     });
 
@@ -91,18 +132,54 @@ describe('Step-by-Step Resume Builder Wizard & Exports', () => {
       expect(screen.getByText(/Good to see you, Jordan\./i)).toBeTruthy();
     });
 
-    // Dashboard top-actions Create Resume button -> opens Step 1 Personal Information immediately
+    // 1. Dashboard Create Resume -> Purpose Selection ("What type of resume do you want to create?")
     const topActions = document.querySelector('.top-actions');
     const createBtn = Array.from(topActions.querySelectorAll('button')).find((b) =>
       b.textContent.includes('Create Resume')
     );
-    expect(createBtn).toBeTruthy();
     fireEvent.click(createBtn);
+
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /Personal Information/i })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: /What type of resume do you want to create\?/i })).toBeTruthy();
+      expect(screen.getAllByText('Student Resume').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Internship Resume').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Government Job Resume').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('IT & Software Developer Resume').length).toBeGreaterThan(0);
     });
 
-    // Step 1 validation rejects blank Professional Title
+    // Select IT & Software Developer Resume and click Next
+    const itCard = screen.getByText('IT & Software Developer Resume').closest('button');
+    fireEvent.click(itCard);
+    expect(itCard.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: /Next: Choose Template/i }));
+
+    // 2. Template Selection with categories, Preview modal, and Select Template
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Choose a template for your IT & Software Developer Resume/i })).toBeTruthy();
+    });
+    expect(screen.getByRole('tab', { name: 'ATS-Friendly' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Creative' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'ATS-Friendly' }));
+    const previewButtons = screen.getAllByRole('button', { name: /^Preview$/i });
+    fireEvent.click(previewButtons[0]);
+    await waitFor(() => {
+      expect(screen.getByRole('dialog')).toBeTruthy();
+    });
+    fireEvent.click(screen.getByLabelText(/Close preview/i));
+
+    // Switch to Executive tab, select Executive Leadership, then click Next to enter Wizard
+    fireEvent.click(screen.getByRole('tab', { name: 'Executive' }));
+    const selectTplBtn = screen.getAllByRole('button', { name: /Select Template/i })[0];
+    fireEvent.click(selectTplBtn);
+    fireEvent.click(screen.getByRole('button', { name: /^Next$/i }));
+
+    // 3. Dynamic Wizard: IT & Software Step 1 (Personal Information)
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Personal Information & Developer Links/i })).toBeTruthy();
+    });
+
+    // Validate required Professional Title
     fireEvent.change(screen.getByLabelText(/Full Name \*/i), { target: { value: 'Jordan Morgan' } });
     fireEvent.change(screen.getByLabelText(/Professional Title \*/i), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: /^Next$/i }));
@@ -110,32 +187,29 @@ describe('Step-by-Step Resume Builder Wizard & Exports', () => {
       expect(screen.getAllByText(/Please enter your professional title\./i).length).toBeGreaterThan(0);
     });
 
-    // Fill Step 1 and advance -> creates resume once via POST /resumes
-    fireEvent.change(screen.getByLabelText(/Professional Title \*/i), { target: { value: 'Senior Engineer' } });
+    // Fill Personal Info & advance
+    fireEvent.change(screen.getByLabelText(/Professional Title \*/i), { target: { value: 'Senior Software Engineer' } });
     fireEvent.change(screen.getByLabelText(/^Email \*$/i), { target: { value: 'jordan@example.com' } });
     fireEvent.change(screen.getByLabelText(/Professional Summary/i), {
-      target: { value: 'Building reliable web applications.' },
+      target: { value: 'Building reliable full-stack applications.' },
     });
     fireEvent.click(screen.getByRole('button', { name: /^Next$/i }));
 
+    // Step 2: Profile Picture (upload + save + Previous navigation test)
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Profile Picture/i })).toBeTruthy();
       expect(createCount).toBe(1);
     });
 
-    // Test Previous button returns to Step 1 preserving entered data
     fireEvent.click(screen.getByRole('button', { name: /^Previous$/i }));
     await waitFor(() => {
-      expect(screen.getByLabelText(/Professional Title \*/i).value).toBe('Senior Engineer');
+      expect(screen.getByLabelText(/Professional Title \*/i).value).toBe('Senior Software Engineer');
     });
-
-    // Advance back to Step 2 (Photo - optional -> can upload or skip)
     fireEvent.click(screen.getByRole('button', { name: /^Next$/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Profile Picture/i })).toBeTruthy();
     });
 
-    // Upload a valid PNG file -> shows Crop & Reposition panel -> Save Cropped Picture -> stored persistently
     const fileInput = screen.getByLabelText(/Upload profile picture/i);
     const pngFile = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'avatar.png', { type: 'image/png' });
     fireEvent.change(fileInput, { target: { files: [pngFile] } });
@@ -145,43 +219,30 @@ describe('Step-by-Step Resume Builder Wizard & Exports', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save Cropped Picture/i }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /Change Picture/i })).toBeTruthy();
-      expect(screen.getByRole('button', { name: /Remove Picture/i })).toBeTruthy();
     });
-
-    // Step 2 -> Step 3 (Education)
-    fireEvent.click(screen.getByRole('button', { name: /^Next$/i }));
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /Education/i })).toBeTruthy();
-    });
-    fireEvent.click(screen.getByRole('button', { name: /Add Education/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Add Education/i }));
-    fireEvent.click(screen.getByLabelText(/Remove Education 2/i));
-    fireEvent.change(screen.getByLabelText(/Institution Name \*/i), { target: { value: 'State University' } });
-    fireEvent.change(screen.getByLabelText(/Degree \*/i), { target: { value: 'B.Tech' } });
-    fireEvent.change(screen.getByLabelText(/Department/i), { target: { value: 'Computer Science' } });
     fireEvent.click(screen.getByRole('button', { name: /^Next$/i }));
 
-    // Step 4 (Work Experience)
+    // Step 3 (IT & Software order): Programming Languages & Technical Stack
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /Work Experience/i })).toBeTruthy();
-    });
-    fireEvent.click(screen.getByRole('button', { name: /Add Experience/i }));
-    fireEvent.change(screen.getByLabelText(/Company Name \*/i), { target: { value: 'Acme Labs' } });
-    fireEvent.change(screen.getByLabelText(/Job Title \*/i), { target: { value: 'Lead Developer' } });
-    fireEvent.change(screen.getByLabelText(/Responsibilities/i), { target: { value: 'Designed core APIs' } });
-    fireEvent.click(screen.getByRole('button', { name: /^Next$/i }));
-
-    // Step 5 (Technical Skills)
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /Technical Skills/i })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: /Programming Languages & Technical Stack/i })).toBeTruthy();
     });
     const langInput = screen.getByLabelText('Programming Languages');
     fireEvent.change(langInput, { target: { value: 'Rust' } });
     fireEvent.keyDown(langInput, { key: 'Enter' });
-    expect(screen.getAllByText('Rust').length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: /^Next$/i }));
 
-    // Step 6 (Projects)
+    // Step 4: Work Experience (add + remove test)
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Work Experience/i })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Add Experience/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Add Experience/i }));
+    fireEvent.click(screen.getByLabelText(/Remove Experience 2/i));
+    fireEvent.change(screen.getByLabelText(/Company Name \*/i), { target: { value: 'Acme Labs' } });
+    fireEvent.change(screen.getByLabelText(/Job Title \*/i), { target: { value: 'Lead Developer' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Next$/i }));
+
+    // Step 5: Projects
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Projects/i })).toBeTruthy();
     });
@@ -189,51 +250,62 @@ describe('Step-by-Step Resume Builder Wizard & Exports', () => {
     fireEvent.change(screen.getByLabelText(/Project Name \*/i), { target: { value: 'Portfolio Engine' } });
     fireEvent.click(screen.getByRole('button', { name: /^Next$/i }));
 
-    // Step 7 (Certifications)
+    // Step 6: Education
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Education/i })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Add Education/i }));
+    fireEvent.change(screen.getByLabelText(/Institution Name \*/i), { target: { value: 'State University' } });
+    fireEvent.change(screen.getByLabelText(/Degree \*/i), { target: { value: 'B.Tech' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Next$/i }));
+
+    // Step 7: Certifications (skip optional section cleanly)
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Certifications/i })).toBeTruthy();
     });
-    fireEvent.click(screen.getByRole('button', { name: /Add Certification/i }));
-    fireEvent.change(screen.getByLabelText(/Certification Name \*/i), { target: { value: 'AWS Architect' } });
-    fireEvent.change(screen.getByLabelText(/Issuing Organization \*/i), { target: { value: 'AWS' } });
     fireEvent.click(screen.getByRole('button', { name: /^Next$/i }));
 
-    // Step 8 (Additional Information) -> Preview Resume
+    // Step 8: Additional Information -> Preview
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Additional Information/i })).toBeTruthy();
     });
-    const interestsInput = screen.getByLabelText('Interests');
-    fireEvent.change(interestsInput, { target: { value: 'Distributed systems' } });
-    fireEvent.keyDown(interestsInput, { key: 'Enter' });
     fireEvent.click(screen.getByRole('button', { name: /^Next$/i }));
 
-    // Step 9: Final Resume Preview + 5 Final Action Buttons
+    // Step 9: Final Resume Preview + All Final Actions
     await waitFor(() => {
       expect(screen.getByText(/FINAL RESUME PREVIEW/i)).toBeTruthy();
       const bar = document.querySelector('.final-actions-bar');
-      expect(bar).toBeTruthy();
       expect(bar.textContent).toContain('Edit Resume');
+      expect(bar.textContent).toContain('Preview Resume');
       expect(bar.textContent).toContain('Save Resume');
       expect(bar.textContent).toContain('Download PDF');
       expect(bar.textContent).toContain('Download DOCX');
       expect(bar.textContent).toContain('Back to Dashboard');
+      expect(document.querySelector('.resume-paper.template-executive')).toBeTruthy();
     });
 
-    // Ensure no duplicate records were created; subsequent saves used PATCH
     expect(createCount).toBe(1);
     expect(updateCount).toBeGreaterThan(0);
 
-    // Switch template preserving content
-    fireEvent.change(screen.getByLabelText(/Resume template/i), { target: { value: 'executive' } });
+    // Switch template to Creative two-column layout without losing content
+    fireEvent.change(screen.getByLabelText(/Resume template/i), { target: { value: 'creative' } });
     await waitFor(() => {
-      expect(document.querySelector('.resume-paper.template-executive')).toBeTruthy();
+      expect(document.querySelector('.resume-paper.template-creative.layout-sidebar')).toBeTruthy();
       expect(screen.getByText('Jordan Morgan')).toBeTruthy();
       expect(screen.getByText('Portfolio Engine')).toBeTruthy();
     });
 
-    // Trigger Save Resume, Download PDF, Download DOCX from the final action bar
     const finalBar = document.querySelector('.final-actions-bar');
     const barButtons = Array.from(finalBar.querySelectorAll('button'));
+
+    // Preview Resume modal opens cleanly
+    fireEvent.click(barButtons.find((b) => b.textContent.includes('Preview Resume')));
+    await waitFor(() => {
+      expect(screen.getByRole('dialog', { name: /Full resume preview/i })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByLabelText(/Close resume preview/i));
+
+    // Save Resume, Download PDF, Download DOCX, and Back to Dashboard -> Reopen saved resume
     fireEvent.click(barButtons.find((b) => b.textContent.includes('Save Resume')));
     fireEvent.click(barButtons.find((b) => b.textContent.includes('Download PDF')));
     expect(window.print).toHaveBeenCalled();
@@ -242,31 +314,56 @@ describe('Step-by-Step Resume Builder Wizard & Exports', () => {
     await waitFor(() => {
       expect(URL.createObjectURL).toHaveBeenCalled();
     });
+
+    fireEvent.click(barButtons.find((b) => b.textContent.includes('Back to Dashboard')));
+    await waitFor(() => {
+      expect(screen.getByText(/Good to see you, Jordan\./i)).toBeTruthy();
+      expect(screen.getByText('Jordan Morgan Resume')).toBeTruthy();
+    });
+
+    // Floating vertical scroll UP and DOWN buttons work smoothly
+    window.scrollTo.mockClear();
+    Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 2400 });
+    fireEvent.click(screen.getByRole('button', { name: /Scroll to bottom/i }));
+    expect(window.scrollTo).toHaveBeenCalledWith({ top: 2400, behavior: 'smooth' });
+    fireEvent.click(screen.getByRole('button', { name: /Scroll to top/i }));
+    expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
+
+    // Reopening saved resume restores saved purpose & content
+    fireEvent.click(screen.getByRole('button', { name: /Continue editing/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Personal Information & Developer Links/i })).toBeTruthy();
+      expect(screen.getByLabelText(/Full Name \*/i).value).toBe('Jordan Morgan');
+    });
   });
 
-  it('generates a valid ZIP-formatted DOCX file containing resume content', async () => {
+  it('generates a valid ZIP-formatted DOCX file containing resume content including coursework', async () => {
     const bytes = await generateResumeDocxBytes({
+      resumePurpose: 'internship',
       personalInformation: {
         fullName: 'Jordan Morgan',
-        professionalTitle: 'Staff Engineer',
+        professionalTitle: 'Software Intern',
         email: 'jordan@example.com',
       },
-      summary: 'Architectural leader in cloud systems.',
-      experience: [{ company: 'Fullness', jobTitle: 'Principal', startDate: '2022', endDate: 'Present', responsibilities: 'Led platform.' }],
-      education: [{ institution: 'MIT', degree: 'B.S.', department: 'CS', endYear: '2020' }],
+      summary: 'CS student seeking software internship.',
+      experience: [{ company: 'Fullness', jobTitle: 'Intern', startDate: '2025', endDate: 'Present', responsibilities: 'Built API.' }],
+      education: [{ institution: 'MIT', degree: 'B.S.', department: 'CS', endYear: '2026' }],
       skills: [{ category: 'Programming Languages', name: 'Go' }],
       projects: [{ name: 'DocBuilder', technologies: 'TypeScript' }],
       certifications: [{ name: 'CKA', organization: 'CNCF' }],
-      additionalInformation: { languages: ['English'], awards: ['Inventor Award'] },
+      additionalInformation: {
+        relevantCoursework: ['Algorithms', 'Distributed Systems'],
+        extracurricularActivities: ['Robotics Club'],
+        languages: ['English'],
+      },
     });
 
-    expect(bytes[0]).toBe(0x50); // 'P'
-    expect(bytes[1]).toBe(0x4b); // 'K'
+    expect(bytes[0]).toBe(0x50);
+    expect(bytes[1]).toBe(0x4b);
     const decoded = new TextDecoder().decode(bytes);
     expect(decoded).toContain('word/document.xml');
     expect(decoded).toContain('Jordan Morgan');
-    expect(decoded).toContain('Staff Engineer');
-    expect(decoded).toContain('DocBuilder');
-    expect(decoded).toContain('Inventor Award');
+    expect(decoded).toContain('Algorithms');
+    expect(decoded).toContain('Robotics Club');
   });
 });

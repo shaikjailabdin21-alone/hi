@@ -30,6 +30,7 @@ const resumeSchema = new Schema(
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     title: { type: String, trim: true, maxlength: 120, default: 'Untitled resume' },
     category: { type: String, required: true, maxlength: 80, default: 'Custom' },
+    resumePurpose: { type: String, trim: true, maxlength: 80, default: 'custom' },
     templateId: { type: String, default: 'modern', maxlength: 40 },
     selectedTemplate: { type: String, default: 'modern', maxlength: 40 },
     status: { type: String, enum: ['draft', 'completed'], default: 'draft' },

@@ -214,6 +214,7 @@ app.delete('/api/uploads/profile-image/:token', requireAuth, asyncRoute(async (r
 const resumeFields = [
   'title',
   'category',
+  'resumePurpose',
   'templateId',
   'selectedTemplate',
   'status',
@@ -233,6 +234,7 @@ const resumeFields = [
 const resumePayload = z.object({
   title: z.string().trim().min(1).max(120).optional(),
   category: z.string().trim().min(1).max(80).default('Custom'),
+  resumePurpose: z.string().trim().min(1).max(80).optional(),
   templateId: z.string().max(40).optional(),
   selectedTemplate: z.string().max(40).optional(),
   status: z.enum(['draft', 'completed']).optional(),
