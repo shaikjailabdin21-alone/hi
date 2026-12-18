@@ -71,6 +71,8 @@ export const Dashboard = memo(function Dashboard({
   resumes,
   allResumes,
   resumesLoading = false,
+  resumesError = '',
+  onRetryResumes,
   showAll,
   search,
   setSearch,
@@ -210,6 +212,18 @@ export const Dashboard = memo(function Dashboard({
               </div>
             </div>
           ))}
+        </div>
+      ) : resumesError && recent.length === 0 ? (
+        <div className="empty-state" role="alert">
+          <div className="empty-art">
+            <FileText size={25} />
+          </div>
+          <span className="eyebrow">COULD NOT LOAD RESUMES</span>
+          <h3>Something interrupted loading your resumes.</h3>
+          <p>{resumesError}</p>
+          <button type="button" className="btn-primary" onClick={() => onRetryResumes?.()}>
+            Retry <ArrowRight size={16} />
+          </button>
         </div>
       ) : recent.length ? (
         <div className="resume-grid">

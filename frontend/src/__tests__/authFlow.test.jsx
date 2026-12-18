@@ -289,4 +289,47 @@ describe('Auth navigation and submission flow', () => {
       expect(screen.getByText(/An account with this email already exists\./i)).toBeTruthy();
     });
   });
+
+  it('renders Dashboard shell immediately when authenticated and lets user retry failed resume load', async () => {
+    let resumeAttempts = 0;
+    globalThis.fetch = vi.fn(async (url) => {
+      const target = String(url);
+      if (target.endsWith('/auth/me')) {
+        return new Response(
+          JSON.stringify({ success: true, data: { name: 'Jordan Morgan', email: 'jordan@example.com' } }),
+          { status: 200 }
+        );
+      }
+      if (target.endsWith('/resumes')) {
+        resumeAttempts += 1;
+        if (resumeAttempts === 1) {
+          return new Response(
+            JSON.stringify({ success: false, message: 'Temporary database timeout.' }),
+            { status: 503 }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: [{ _id: 'r-retry', title: 'Recovered Resume', category: 'Custom', status: 'draft' }],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ success: false, message: 'Not found' }), { status: 404 });
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Good to see you, Jordan\./i)).toBeTruthy();
+      expect(screen.getByText(/Temporary database timeout\./i)).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Retry/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Recovered Resume')).toBeTruthy();
+    });
+  });
 });

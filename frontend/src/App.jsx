@@ -31,6 +31,7 @@ function App() {
   const [user, setUser] = useState(null);
   const [resumes, setResumes] = useState([]);
   const [resumesLoading, setResumesLoading] = useState(false);
+  const [resumesError, setResumesError] = useState('');
   const [screen, setScreen] = useState('home');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -73,15 +74,21 @@ function App() {
   }, []);
 
   const loadResumes = useCallback(async () => {
+    const epoch = authEpoch.current;
     setResumesLoading(true);
+    setResumesError('');
     try {
       const list = await api.resumes();
+      if (epoch !== authEpoch.current) return [];
       setResumes(list || []);
       return list || [];
-    } catch {
+    } catch (err) {
+      if (epoch === authEpoch.current) {
+        setResumesError(err?.message || 'Unable to load your resumes right now.');
+      }
       return [];
     } finally {
-      setResumesLoading(false);
+      if (epoch === authEpoch.current) setResumesLoading(false);
     }
   }, []);
 
@@ -90,11 +97,18 @@ function App() {
       const epoch = ++authEpoch.current;
       try {
         const shouldParallelize = hasSessionHint();
+        let parallelError = '';
         const mePromise = api.me();
-        const resumesPromise = shouldParallelize ? api.resumes().catch(() => []) : null;
+        const resumesPromise = shouldParallelize
+          ? api.resumes().catch((err) => {
+              parallelError = err?.message || 'Unable to load your resumes right now.';
+              return [];
+            })
+          : null;
 
         if (resumesPromise) {
           setResumesLoading(true);
+          setResumesError('');
         }
 
         const u = await mePromise;
@@ -117,7 +131,10 @@ function App() {
         if (resumesPromise) {
           resumesPromise
             .then((list) => {
-              if (epoch === authEpoch.current) setResumes(list || []);
+              if (epoch === authEpoch.current) {
+                setResumes(list || []);
+                if (parallelError) setResumesError(parallelError);
+              }
             })
             .finally(() => {
               if (epoch === authEpoch.current) setResumesLoading(false);
@@ -130,6 +147,7 @@ function App() {
         setSessionHint(false);
         setUser(null);
         setResumesLoading(false);
+        setResumesError('');
         if (throwOnError) throw err;
       }
     },
@@ -231,6 +249,7 @@ function App() {
           setProfileName(registered.user.name || '');
           setResumes([]);
           setResumesLoading(false);
+          setResumesError('');
           navigate('dashboard');
         } else {
           await refresh('dashboard', true);
@@ -273,6 +292,7 @@ function App() {
       setUser(null);
       setResumes([]);
       setResumesLoading(false);
+      setResumesError('');
       setEditing(null);
       setSearch('');
       setProfileName('');
@@ -434,6 +454,8 @@ function App() {
                 resumes={filtered}
                 allResumes={resumes}
                 resumesLoading={resumesLoading}
+                resumesError={resumesError}
+                onRetryResumes={loadResumes}
                 showAll={activeNav === 'My Resumes'}
                 search={search}
                 setSearch={setSearch}

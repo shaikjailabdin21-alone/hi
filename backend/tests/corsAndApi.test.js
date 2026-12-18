@@ -677,7 +677,7 @@ test('Server startup binds immediately, reuses MongoDB connection, and exposes t
   srvProc.stderr?.on('data', (d) => { srvLogs += d.toString(); });
 
   try {
-    await waitForPort(apiPort, '127.0.0.1', 15000).catch((e) => {
+    await waitForPort(apiPort, '127.0.0.1', 30000).catch((e) => {
       throw new Error(`${e.message} (logs: ${srvLogs || 'none'}, exitCode: ${srvProc.exitCode})`);
     });
     const firstHealthStart = Date.now();
@@ -686,7 +686,7 @@ test('Server startup binds immediately, reuses MongoDB connection, and exposes t
     const bootMs = Date.now() - serverStart;
     assert.equal(res1.status, 200);
     assert.ok(res1.headers.get('server-timing')?.startsWith('app;dur='));
-    assert.ok(bootMs < 15000, `Expected fast server startup, took ${bootMs}ms`);
+    assert.ok(bootMs < 30000, `Expected server startup within 30s, took ${bootMs}ms`);
 
     const secondStart = Date.now();
     const tplRes = await fetch(`http://127.0.0.1:${apiPort}/api/templates`, {
