@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, Award, BarChart3, BriefcaseBusiness, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Copy, Download, Eye, FileText, GraduationCap, LayoutTemplate, LogOut, Menu, PanelLeft, Plus, Search, Settings, ShieldCheck, Sparkles, Trash2, UserRound, WandSparkles, X, Zap } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Award, BarChart3, BriefcaseBusiness, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Copy, Download, Eye, FileText, GraduationCap, LayoutTemplate, LogOut, Menu, PanelLeft, Plus, Search, Settings, ShieldCheck, Sparkles, Trash2, UserRound, WandSparkles, X, Zap } from 'lucide-react';
 import { api } from './api.js';
 import ResumePaper from './components/ResumePaper.jsx';
 import ResumeWizard from './components/ResumeWizard.jsx';
@@ -43,29 +43,7 @@ function App(){
       {screen==='preview'&&editing&&<ResumeWizard resume={editing} setResume={setEditing} step={9} setStep={setStep} onSaved={handleWizardSaved} busy={busy} toast={toast} navigate={navigate}/>}
     </main>
     {notice&&<div className={`toast ${error}`}><span className="toast-check">{error?<X size={16}/>:<Check size={16}/>}</span>{notice}<button onClick={()=>setNotice('')}><X size={15}/></button></div>}
-    <ScrollControls/>
   </div></>;
-}
-
-function ScrollControls(){
-  const scrollUp=()=>{
-    window.scrollTo({top:0,behavior:'smooth'});
-    document.querySelectorAll('.wizard-step-body,.paper-stage,.template-modal-body,.sidebar').forEach(el=>{
-      if(el.scrollTop>0&&typeof el.scrollTo==='function')el.scrollTo({top:0,behavior:'smooth'});
-    });
-  };
-  const scrollDown=()=>{
-    const bottom=Math.max(
-      document.documentElement?.scrollHeight||0,
-      document.body?.scrollHeight||0,
-      document.documentElement?.offsetHeight||0
-    );
-    window.scrollTo({top:bottom,behavior:'smooth'});
-  };
-  return <div className="scroll-controls" role="region" aria-label="Page scroll controls">
-    <button type="button" className="scroll-fab" aria-label="Scroll to top" title="Scroll to top" onClick={scrollUp}><ArrowUp size={17}/></button>
-    <button type="button" className="scroll-fab" aria-label="Scroll to bottom" title="Scroll to bottom" onClick={scrollDown}><ArrowDown size={17}/></button>
-  </div>;
 }
 
 function Landing({navigate}){return <div className="landing"><header className="public-nav"><button className="brand dark-brand"><span className="brand-mark"><Sparkles size={18}/></span><span>fullness<span className="brand-light">labs</span><small>RESUME STUDIO</small></span></button><nav><a href="#how">How it works</a><a href="#templates">Templates</a><a href="#why">Why Fullness</a></nav><div><button className="btn-quiet" onClick={()=>navigate('login')}>Log in</button><button className="btn-primary compact" onClick={()=>navigate('signup')}>Get started <ArrowRight size={15}/></button></div></header><section className="hero"><div className="hero-copy"><div className="eyebrow hero-eyebrow"><span className="pulse-dot"/> YOUR NEXT CHAPTER STARTS HERE</div><h1>Build your future.<br/><em>One resume at a time.</em></h1><p>A clearer story changes everything. Bring your experience to life with thoughtful templates and a little help from AI.</p><div className="hero-actions"><button className="btn-primary large" onClick={()=>navigate('signup')}>Create your resume <ArrowRight size={17}/></button><button className="btn-outline large" onClick={()=>navigate('templates')}>Explore templates <ArrowUpRight size={17}/></button></div><div className="hero-proof"><div className="proof-avatars"><span>J</span><span>M</span><span>A</span><span>+</span></div><div><b>A better first impression</b><small>Thoughtfully designed for your next move</small></div></div></div><div className="hero-art"><div className="orbit orbit-a"/><div className="orbit orbit-b"/><div className="floating-label float-top"><Sparkles size={14}/> AI writing assistant</div><div className="floating-label float-side"><Check size={14}/> ATS-friendly layouts</div><ResumePaper resume={sampleResume()} template="modern"/><div className="art-glow"/></div></section><div className="trust-strip"><span>MADE FOR EVERY NEXT STEP</span>{['Students','New graduates','Career changers','Experienced leaders'].map(x=><b key={x}>{x}<i>·</i></b>)}</div><section className="section categories-section"><div className="section-heading"><div><span className="eyebrow">YOUR STORY, YOUR WAY</span><h2>Made for the path<br/>you’re on.</h2></div><p>Whether it’s your first role or your next big leap, start with a resume that feels like you.</p></div><div className="category-pills">{categories.slice(0,7).map(([t,d,I])=>{const Icon=iconFor(I);return <button key={t} onClick={()=>navigate('signup')}><Icon size={17}/><span>{t}</span><ArrowUpRight size={15}/></button>})}<button className="all-cats" onClick={()=>navigate('signup')}>All career paths <ArrowRight size={15}/></button></div></section><section className="how-section" id="how"><div className="section-heading centered"><span className="eyebrow">A LITTLE HELP GOES A LONG WAY</span><h2>From blank page to<br/><em>ready for what’s next.</em></h2><p>Everything you need to bring your professional story into focus.</p></div><div className="steps-row">{[['01','Find your format','Choose a layout that fits the way you want to be seen.','LayoutTemplate'],['02','Tell your story','Add the experiences, skills, and details that make you, you.','FileText'],['03','Make it yours','Get thoughtful writing suggestions, then refine every word.','WandSparkles']].map(([num,title,desc,I])=>{const Icon=iconFor(I);return <article className="step-card" key={num}><div className="step-num">{num}<Icon size={18}/></div><h3>{title}</h3><p>{desc}</p></article>})}</div></section><section className="templates-section" id="templates"><div className="section-heading"><div><span className="eyebrow">A GOOD PLACE TO START</span><h2>Find your kind<br/>of confident.</h2></div><button className="text-link" onClick={()=>navigate('templates')}>See all templates <ArrowRight size={15}/></button></div><div className="template-preview-row">{templates.slice(0,4).map((t,i)=><button className="template-tile" key={t.id} onClick={()=>navigate('templates')}><div className="tile-paper"><MiniResume color={t.color} layout={i}/></div><b>{t.name}</b><small>{['Versatile & polished','Less, but better','Made to be trusted','Room to express'][i]}</small></button>)}</div></section><section className="why-section" id="why"><div className="why-visual"><div className="why-note"><Sparkles/><span>Make your experience<br/>sound like you.</span></div><div className="why-score"><span>YOUR STORY, IN FOCUS</span><b>Clear, confident,<br/>completely yours.</b><div className="score-lines"><i/><i/><i/></div></div></div><div className="why-copy"><span className="eyebrow">MORE THAN A PRETTY PAGE</span><h2>Good work deserves<br/>a great introduction.</h2><p>Get the structure and momentum to say what you mean. Your experience stays yours; we just help it land.</p>{[['Built to be easy to read','Thoughtful layouts give your experience room to breathe.'],['AI that works with you','Make a draft clearer while keeping every detail honest.'],['Made for the next step','Flexible templates for every career stage.']].map(([a,b])=><div className="benefit" key={a}><span><Check size={15}/></span><div><b>{a}</b><small>{b}</small></div></div>)}</div></section><section className="faq-section"><div><span className="eyebrow">GOOD QUESTIONS</span><h2>A few things<br/>you might wonder.</h2></div><div className="faq-list">{[['Can I change my resume after I make it?','Absolutely. Your resume stays editable, and you can switch templates whenever you like.'],['Does the AI make things up?','AI suggestions are based on what you enter. Review every suggestion before adding it to your resume.'],['Can I download a PDF?','Yes. Open your resume and choose Download PDF to print or save an A4 PDF.'],['Is this only for experienced professionals?','Not at all. Fullness Labs has layouts and guidance for students, freshers, and every career stage.']].map(([q,a])=><details key={q}><summary>{q}<Plus size={17}/></summary><p>{a}</p></details>)}</div></section><footer className="footer"><a href="https://fullnesslabs.tech/" className="brand dark-brand"><span className="brand-mark"><Sparkles size={18}/></span><span>fullness<span className="brand-light">labs</span><small>RESUME STUDIO</small></span></a><span>Make room for what’s next.</span><div><a href="#how">How it works</a><a href="#templates">Templates</a><button onClick={()=>navigate('login')}>Log in</button></div><small className="footer-meta">© 2026 <a href="https://fullnesslabs.tech/">Fullness Labs</a> · <span className="footer-credit">DESIGN &amp; DEVELOPER: <b>SHAIK.JAILABDIN</b></span></small></footer></div>}
@@ -93,7 +71,7 @@ function Categories({selectedPurpose,onSelectPurpose,onNext,navigate}){
       {RESUME_PURPOSES.map((p,i)=>{
         const Icon=iconFor(p.icon);
         const isSelected=active.id===p.id;
-        return <button key={p.id} type="button" aria-pressed={isSelected} className={`category-card purpose-card ${isSelected?'selected':''}`} onClick={()=>onSelectPurpose(p.id)}>
+        return <button key={p.id} type="button" aria-pressed={isSelected} className={`category-card purpose-card ${isSelected?'selected':''}`} onClick={()=>{onSelectPurpose(p.id);onNext()}}>
           <div className="purpose-card-top">
             <div className={`category-icon tint-${i%6}`}><Icon size={19}/></div>
             {isSelected && <span className="purpose-selected-badge"><Check size={12}/> Selected</span>}
@@ -103,11 +81,6 @@ function Categories({selectedPurpose,onSelectPurpose,onNext,navigate}){
           <div className="category-card-foot"><small>{isSelected?'SELECTED PURPOSE':'CLICK TO SELECT'}</small><ArrowUpRight size={16}/></div>
         </button>;
       })}
-    </div>
-    <div className="setup-action-bar">
-      <button type="button" className="btn-outline" onClick={()=>navigate('dashboard')}><ChevronLeft size={15}/> Back to Dashboard</button>
-      <span className="setup-summary-note">Selected: <b>{active.title}</b></span>
-      <button type="button" className="btn-primary" onClick={onNext}>Next: Choose Template <ArrowRight size={15}/></button>
     </div>
   </div>;
 }
@@ -150,18 +123,12 @@ function TemplateGallery({navigate,isCreatingFlow,selectedPurpose,selectedTempla
             </div>
             <div className="gallery-card-btns">
               <button type="button" className="btn-outline compact" onClick={()=>setPreviewTemplate(t)}><Eye size={14}/> Preview</button>
-              <button type="button" className={isSelected?'btn-primary compact':'btn-outline compact'} aria-pressed={isSelected} onClick={()=>{onSelectTemplate(t);if(!isCreatingFlow)onConfirm(t)}}>{isSelected?'Selected':'Select Template'}</button>
+              <button type="button" className={isSelected?'btn-primary compact':'btn-outline compact'} aria-pressed={isSelected} onClick={()=>{onSelectTemplate(t);onConfirm(t)}}>{isSelected?'Selected':'Select Template'}</button>
             </div>
           </div>
         </article>;
       })}
     </div>
-
-    {isCreatingFlow && <div className="setup-action-bar">
-      <button type="button" className="btn-outline" onClick={onBackToPurpose}><ChevronLeft size={15}/> Previous</button>
-      <span className="setup-summary-note">Purpose: <b>{purpose.title}</b> · Template: <b>{activeTemplate.name}</b></span>
-      <button type="button" className="btn-primary" onClick={()=>onConfirm(activeTemplate)}>Next <ArrowRight size={15}/></button>
-    </div>}
 
     {previewTemplate && <div className="template-modal-backdrop" role="dialog" aria-modal="true" aria-label={`Preview ${previewTemplate.name}`} onClick={()=>setPreviewTemplate(null)}>
       <div className="template-modal" onClick={e=>e.stopPropagation()}>
@@ -171,7 +138,7 @@ function TemplateGallery({navigate,isCreatingFlow,selectedPurpose,selectedTempla
             <small>{previewTemplate.category} · {previewTemplate.desc}</small>
           </div>
           <div className="template-modal-actions">
-            <button type="button" className="btn-primary compact" onClick={()=>{onSelectTemplate(previewTemplate);setPreviewTemplate(null);if(!isCreatingFlow)onConfirm(previewTemplate)}}>Select Template</button>
+            <button type="button" className="btn-primary compact" onClick={()=>{onSelectTemplate(previewTemplate);setPreviewTemplate(null);onConfirm(previewTemplate)}}>Select Template</button>
             <button type="button" className="icon-button" aria-label="Close preview" onClick={()=>setPreviewTemplate(null)}><X size={16}/></button>
           </div>
         </div>

@@ -147,16 +147,25 @@ describe('Smart Purpose, Template Selection, Step-by-Step Wizard & Exports', () 
       expect(screen.getAllByText('IT & Software Developer Resume').length).toBeGreaterThan(0);
     });
 
-    // Select IT & Software Developer Resume and click Next
+    // Bottom setup bar & scroll arrow buttons should not exist; clicking a purpose immediately navigates
+    expect(document.querySelector('.setup-action-bar')).toBeNull();
+    expect(document.querySelector('.scroll-controls')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Back to Dashboard/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Next: Choose Template/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Scroll to top/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Scroll to bottom/i })).toBeNull();
+
+    // Select IT & Software Developer Resume -> immediately navigates to Template Selection
     const itCard = screen.getByText('IT & Software Developer Resume').closest('button');
     fireEvent.click(itCard);
-    expect(itCard.getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(screen.getByRole('button', { name: /Next: Choose Template/i }));
 
-    // 2. Template Selection with categories, Preview modal, and Select Template
+    // 2. Template Selection with categories, Preview modal, and immediate Select Template navigation
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Choose a template for your IT & Software Developer Resume/i })).toBeTruthy();
     });
+    expect(document.querySelector('.setup-action-bar')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Next$/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Previous$/i })).toBeNull();
     expect(screen.getByRole('tab', { name: 'ATS-Friendly' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Creative' })).toBeTruthy();
 
@@ -168,11 +177,10 @@ describe('Smart Purpose, Template Selection, Step-by-Step Wizard & Exports', () 
     });
     fireEvent.click(screen.getByLabelText(/Close preview/i));
 
-    // Switch to Executive tab, select Executive Leadership, then click Next to enter Wizard
+    // Switch to Executive tab and click Select Template -> immediately enters Wizard
     fireEvent.click(screen.getByRole('tab', { name: 'Executive' }));
     const selectTplBtn = screen.getAllByRole('button', { name: /Select Template/i })[0];
     fireEvent.click(selectTplBtn);
-    fireEvent.click(screen.getByRole('button', { name: /^Next$/i }));
 
     // 3. Dynamic Wizard: IT & Software Step 1 (Personal Information)
     await waitFor(() => {
@@ -321,13 +329,10 @@ describe('Smart Purpose, Template Selection, Step-by-Step Wizard & Exports', () 
       expect(screen.getByText('Jordan Morgan Resume')).toBeTruthy();
     });
 
-    // Floating vertical scroll UP and DOWN buttons work smoothly
-    window.scrollTo.mockClear();
-    Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 2400 });
-    fireEvent.click(screen.getByRole('button', { name: /Scroll to bottom/i }));
-    expect(window.scrollTo).toHaveBeenCalledWith({ top: 2400, behavior: 'smooth' });
-    fireEvent.click(screen.getByRole('button', { name: /Scroll to top/i }));
-    expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
+    // Floating vertical scroll UP and DOWN controls remain absent
+    expect(document.querySelector('.scroll-controls')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Scroll to top/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Scroll to bottom/i })).toBeNull();
 
     // Reopening saved resume restores saved purpose & content
     fireEvent.click(screen.getByRole('button', { name: /Continue editing/i }));
@@ -365,5 +370,61 @@ describe('Smart Purpose, Template Selection, Step-by-Step Wizard & Exports', () 
     expect(decoded).toContain('Jordan Morgan');
     expect(decoded).toContain('Algorithms');
     expect(decoded).toContain('Robotics Club');
+  });
+
+  it('immediately navigates when clicking any resume purpose and when selecting a template in preview modal', async () => {
+    globalThis.fetch = vi.fn(async (url, opts) => {
+      const target = String(url);
+      const method = opts?.method || 'GET';
+      if (target.endsWith('/auth/me')) {
+        return new Response(
+          JSON.stringify({ success: true, data: { name: 'Jordan Morgan', email: 'jordan@example.com' } }),
+          { status: 200 }
+        );
+      }
+      if (target.endsWith('/resumes') && method === 'GET') {
+        return new Response(JSON.stringify({ success: true, data: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ success: true, data: {} }), { status: 200 });
+    });
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText(/Good to see you, Jordan\./i)).toBeTruthy();
+    });
+
+    const topActions = document.querySelector('.top-actions');
+    const createBtn = Array.from(topActions.querySelectorAll('button')).find((b) =>
+      b.textContent.includes('Create Resume')
+    );
+    fireEvent.click(createBtn);
+
+    for (const purpose of RESUME_PURPOSES) {
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { name: /What type of resume do you want to create\?/i })).toBeTruthy();
+      });
+      expect(document.querySelector('.setup-action-bar')).toBeNull();
+      fireEvent.click(screen.getByText(purpose.title).closest('button'));
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { name: new RegExp(`Choose a template for your ${purpose.title}`, 'i') })).toBeTruthy();
+      });
+      expect(document.querySelector('.setup-action-bar')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: /Change resume purpose/i }));
+    }
+
+    // Select a purpose and verify Select Template inside preview modal immediately enters the wizard
+    fireEvent.click(screen.getByText('Engineering Resume').closest('button'));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Choose a template for your Engineering Resume/i })).toBeTruthy();
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: /^Preview$/i })[0]);
+    const modal = await waitFor(() => screen.getByRole('dialog'));
+    const modalSelectBtn = Array.from(modal.querySelectorAll('button')).find((b) =>
+      b.textContent.includes('Select Template')
+    );
+    fireEvent.click(modalSelectBtn);
+    await waitFor(() => {
+      expect(screen.getByText(/STEP 1 OF \d+ · ENGINEERING RESUME/i)).toBeTruthy();
+    });
   });
 });
