@@ -104,4 +104,32 @@ describe('Frontend API Configuration & CORS Client', () => {
       /Password must include a number/i
     );
   });
+
+  it('deduplicates concurrent identical GET requests and enforces request timeouts cleanly', async () => {
+    let fetchCount = 0;
+    globalThis.fetch = vi.fn(async () => {
+      fetchCount += 1;
+      await new Promise((r) => setTimeout(r, 25));
+      return new Response(JSON.stringify({ success: true, data: [{ _id: 'dup1' }] }), {
+        status: 200,
+      });
+    });
+
+    const [a, b] = await Promise.all([api.resumes(), api.resumes()]);
+    expect(a).toEqual([{ _id: 'dup1' }]);
+    expect(b).toEqual([{ _id: 'dup1' }]);
+    expect(fetchCount).toBe(1);
+
+    globalThis.fetch = vi.fn((_url, opts) => {
+      return new Promise((_resolve, reject) => {
+        opts.signal.addEventListener('abort', () => {
+          const abortErr = new Error('Aborted');
+          abortErr.name = 'AbortError';
+          reject(abortErr);
+        });
+      });
+    });
+
+    await expect(request('/auth/me', { timeoutMs: 20 })).rejects.toThrow(/Request timed out/i);
+  });
 });

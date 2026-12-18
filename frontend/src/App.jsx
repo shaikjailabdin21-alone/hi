@@ -1,161 +1,944 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, Award, BarChart3, BriefcaseBusiness, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Copy, Download, Eye, FileText, GraduationCap, LayoutTemplate, LogOut, Menu, PanelLeft, Plus, Search, Settings, ShieldCheck, Sparkles, Trash2, UserRound, WandSparkles, X, Zap } from 'lucide-react';
-import { api } from './api.js';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, ArrowUpRight, Check, ChevronDown, ChevronLeft, LogOut, Menu, Plus, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { api, hasSessionHint, setSessionHint } from './api.js';
 import ResumePaper from './components/ResumePaper.jsx';
-import ResumeWizard from './components/ResumeWizard.jsx';
-import { createBlankResume, normalizeResumeData, resolvePurpose, RESUME_PURPOSES, TEMPLATE_CATEGORIES, TEMPLATES } from './utils/resumeModel.js';
+import { MiniResume, SiteFooter, iconFor, sampleResume } from './components/sharedUi.jsx';
+import { createBlankResume, normalizeResumeData, resolvePurpose, RESUME_PURPOSES, TEMPLATES } from './utils/resumeModel.js';
+
+const ResumeWizard = lazy(() => import('./components/ResumeWizard.jsx'));
+const Dashboard = lazy(() => import('./components/WorkspaceViews.jsx').then((m) => ({ default: m.Dashboard })));
+const Categories = lazy(() => import('./components/WorkspaceViews.jsx').then((m) => ({ default: m.Categories })));
+const TemplateGallery = lazy(() => import('./components/WorkspaceViews.jsx').then((m) => ({ default: m.TemplateGallery })));
+const Assistant = lazy(() => import('./components/WorkspaceViews.jsx').then((m) => ({ default: m.Assistant })));
+const Profile = lazy(() => import('./components/WorkspaceViews.jsx').then((m) => ({ default: m.Profile })));
+const SettingsPage = lazy(() => import('./components/WorkspaceViews.jsx').then((m) => ({ default: m.SettingsPage })));
+const HelpPage = lazy(() => import('./components/WorkspaceViews.jsx').then((m) => ({ default: m.HelpPage })));
 
 const categories = RESUME_PURPOSES.map((p) => [p.title, p.description, p.icon, p.id]);
 const templates = TEMPLATES;
-const blankResume = (purposeOrCategory='custom') => createBlankResume(purposeOrCategory);
-const iconFor = name => ({GraduationCap,Sparkles,BriefcaseBusiness,LayoutTemplate,FileText,BarChart3,Award,Settings,UserRound,Zap,ShieldCheck})[name] || FileText;
+const blankResume = (purposeOrCategory = 'custom') => createBlankResume(purposeOrCategory);
+const NAV_FOR_SCREEN = {
+  dashboard: 'Overview',
+  categories: 'Create Resume',
+  templates: 'Templates',
+  assistant: 'AI Assistant',
+  profile: 'Profile',
+  settings: 'Settings',
+  help: 'Help & Support',
+};
 
-function App(){
-  const [user,setUser]=useState(null),[resumes,setResumes]=useState([]),[screen,setScreen]=useState('home'),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState(''),[search,setSearch]=useState(''),[editing,setEditing]=useState(null),[mobileNav,setMobileNav]=useState(false),[authForm,setAuthForm]=useState({name:'',email:'',password:'',confirm:'',acceptedTerms:false}),[step,setStep]=useState(1),[editorTab,setEditorTab]=useState('edit'),[aiText,setAiText]=useState(''),[aiAction,setAiAction]=useState('Improve'),[activeNav,setActiveNav]=useState('Overview'),[profileName,setProfileName]=useState(''),[selectedPurpose,setSelectedPurpose]=useState('student'),[selectedTemplateId,setSelectedTemplateId]=useState('student'),[isCreatingFlow,setIsCreatingFlow]=useState(false);
-  const toastTimer=useRef(null);
-  const toast=(msg,bad=false)=>{if(toastTimer.current)clearTimeout(toastTimer.current);setNotice(msg);setError(bad?'bad':'');toastTimer.current=setTimeout(()=>{setNotice('');setError('')},bad?6000:3400)};
-  const navForScreen={dashboard:'Overview',categories:'Create Resume',templates:'Templates',assistant:'AI Assistant',profile:'Profile',settings:'Settings',help:'Help & Support'};
-  const navigate=(s,navLabel=null)=>{setScreen(s);if(navLabel||navForScreen[s])setActiveNav(navLabel||navForScreen[s]);setMobileNav(false);window.scrollTo({top:0,behavior:'smooth'})};
-  const refresh=async(nextScreen=null,throwOnError=false)=>{try{const u=await api.me();const r=await api.resumes().catch(()=>[]);setUser(u);setProfileName(u.name);setResumes(r||[]);const target=nextScreen||(['home','login','signup'].includes(screen)?'dashboard':null);if(target){setScreen(target);if(navForScreen[target])setActiveNav(navForScreen[target]);}}catch(err){setUser(null);if(throwOnError)throw err;}};
-  useEffect(()=>{refresh();return()=>{if(toastTimer.current)clearTimeout(toastTimer.current)}},[]);
-  const startCreateFlow=()=>{const purpose=resolvePurpose('student');setSelectedPurpose(purpose.id);setSelectedTemplateId(purpose.recommendedTemplate);setIsCreatingFlow(true);navigate('categories','Create Resume')};
-  const startNew=(purposeOrCategory='custom',templateOverride=null)=>{const purpose=resolvePurpose(purposeOrCategory);const chosenTemplate=templateOverride||purpose.recommendedTemplate||'modern';const fresh=blankResume(purpose.id);fresh.templateId=chosenTemplate;fresh.selectedTemplate=chosenTemplate;if(user?.email){fresh.personalInformation.email=user.email;}if(user?.name){fresh.personalInformation.fullName=user.name;}setIsCreatingFlow(false);setEditing(fresh);setStep(1);navigate('editor')};
-  const openResume=async id=>{setBusy(true);try{const r=await api.resume(id);setIsCreatingFlow(false);setEditing(normalizeResumeData(r));setStep(1);navigate('editor')}catch(e){toast(e.message,true)}finally{setBusy(false)}};
-  const handleWizardSaved=saved=>{if(!saved?._id)return;setResumes(prev=>[saved,...prev.filter(x=>x._id!==saved._id)])};
-  const submitAuth=async e=>{e.preventDefault();setBusy(true);try{const email=authForm.email.trim();if(screen==='signup'){if(authForm.name.trim().length<2)throw Error('Please enter your full name (at least 2 characters).');if(!email)throw Error('Please enter a valid email address.');if(authForm.password.length<10||!/[A-Za-z]/.test(authForm.password)||!/[0-9]/.test(authForm.password))throw Error('Password must be at least 10 characters and include a letter and a number.');if(authForm.password!==authForm.confirm)throw Error('Your passwords do not match.');if(!authForm.acceptedTerms)throw Error('Please accept the terms to continue.');const registered=await api.register({name:authForm.name.trim(),email,password:authForm.password,acceptedTerms:true});setAuthForm(f=>({...f,password:'',confirm:''}));try{await refresh('dashboard',true);}catch{if(registered?.user){setUser(registered.user);setProfileName(registered.user.name||'');setResumes([]);navigate('dashboard');}else{throw Error('Account created. Please log in to continue.');}}toast('Account created successfully.')}else{if(!email||!authForm.password)throw Error('Please enter your email and password.');const loggedIn=await api.login({email,password:authForm.password});setAuthForm(f=>({...f,password:'',confirm:''}));try{await refresh('dashboard',true);}catch{if(loggedIn?.user){setUser(loggedIn.user);setProfileName(loggedIn.user.name||'');setResumes([]);navigate('dashboard');}else{throw Error('Unable to load your dashboard. Please try again.');}}}}catch(e){toast(e.message,true)}finally{setBusy(false)}};
-  const doLogout=async()=>{if(busy)return;setBusy(true);try{await api.logout()}catch{}finally{setUser(null);setResumes([]);setEditing(null);setSearch('');setProfileName('');setAuthForm({name:'',email:'',password:'',confirm:'',acceptedTerms:false});setActiveNav('Overview');setBusy(false);navigate('home');toast('Signed out.')}};
-  const actionResume=async (type,r)=>{try{if(type==='delete'){if(!confirm('Delete this resume? This cannot be undone.'))return;await api.remove(r._id);setResumes(v=>v.filter(x=>x._id!==r._id));toast('Resume deleted.')}else if(type==='duplicate'){const copy=await api.duplicate(r._id);setResumes(v=>[copy,...v]);toast('Resume duplicated.')}else openResume(r._id)}catch(e){toast(e.message,true)}};
-  const filtered=resumes.filter(r=>(r.title||'').toLowerCase().includes(search.toLowerCase())||(r.category||'').toLowerCase().includes(search.toLowerCase()));
-  return <><div className="app-shell">
-    {user&&screen!=='editor'&&screen!=='preview'&&<><aside className={`sidebar ${mobileNav?'show':''}`}><button className="brand" onClick={()=>navigate('dashboard','Overview')}><span className="brand-mark"><Sparkles size={18}/></span><span>fullness<span className="brand-light">labs</span><small>RESUME STUDIO</small></span></button><div className="side-caption">WORKSPACE</div><nav>{[['Overview','PanelLeft'],['My Resumes','FileText'],['Create Resume','Plus'],['Templates','LayoutTemplate'],['AI Assistant','Sparkles']].map(([label,I])=>{let Icon=iconFor(I);return <button key={label} className={`nav-item ${activeNav===label?'active':''}`} onClick={()=>{label==='Create Resume'?startCreateFlow():label==='Templates'?(()=>{setIsCreatingFlow(false);navigate('templates',label)})():label==='AI Assistant'?navigate('assistant',label):navigate('dashboard',label)}}><Icon size={17}/>{label}{label==='My Resumes'&&<span className="nav-count">{resumes.length}</span>}</button>})}</nav><div className="side-caption secondary-caption">ACCOUNT</div><nav>{[['Profile','UserRound'],['Settings','Settings'],['Help & Support','CircleHelp']].map(([label,I])=>{const Icon=iconFor(I);return <button className={`nav-item ${activeNav===label?'active':''}`} key={label} onClick={()=>{navigate(label==='Help & Support'?'help':label.toLowerCase(),label)}}><Icon size={17}/>{label}</button>})}<button type="button" className="nav-item nav-logout" disabled={busy} onClick={doLogout}><LogOut size={17}/>Log out</button></nav><div className="sidebar-bottom"><button className="profile-chip" onClick={()=>navigate('profile')}><div className="avatar">{user.name?.[0]?.toUpperCase()||'U'}</div><span><b>{user.name}</b><small>{user.email}</small></span><ChevronDown size={15}/></button></div></aside><button className="mobile-menu" onClick={()=>setMobileNav(v=>!v)}><Menu/></button></>}
-    <main className={`${user&&screen!=='editor'&&screen!=='preview'?'main-with-sidebar':''}`}>
-      {screen==='home'&&<Landing navigate={navigate}/>}
-      {(screen==='login'||screen==='signup')&&<Auth mode={screen} setMode={navigate} form={authForm} setForm={setAuthForm} onSubmit={submitAuth} busy={busy} back={()=>navigate('home')}/>}
-      {screen==='dashboard'&&<Dashboard user={user} resumes={filtered} allResumes={resumes} showAll={activeNav==='My Resumes'} search={search} setSearch={setSearch} navigate={navigate} startNew={startCreateFlow} actionResume={actionResume} busy={busy} toast={toast}/>}
-      {screen==='categories'&&<Categories selectedPurpose={selectedPurpose} onSelectPurpose={p=>{const resolved=resolvePurpose(p);setSelectedPurpose(resolved.id);setSelectedTemplateId(resolved.recommendedTemplate)}} onNext={()=>navigate('templates','Create Resume')} navigate={navigate}/>}
-      {screen==='editor'&&editing&&<ResumeWizard resume={editing} setResume={setEditing} step={step} setStep={setStep} onSaved={handleWizardSaved} busy={busy} toast={toast} navigate={navigate}/>}
-      {screen==='templates'&&<TemplateGallery navigate={navigate} isCreatingFlow={isCreatingFlow} selectedPurpose={selectedPurpose} selectedTemplateId={selectedTemplateId} onSelectTemplate={t=>setSelectedTemplateId(t.id)} onBackToPurpose={()=>navigate('categories','Create Resume')} onConfirm={t=>{if(editing&&!isCreatingFlow){setEditing({...editing,templateId:t.id,selectedTemplate:t.id});navigate('editor')}else{startNew(selectedPurpose,t.id)}}}/>}
-      {screen==='assistant'&&<Assistant toast={toast}/>}
-      {screen==='profile'&&<Profile user={user} name={profileName} setName={setProfileName} toast={toast} refresh={refresh}/>}
-      {screen==='settings'&&<SettingsPage toast={toast} logout={doLogout} busy={busy}/>}
-      {screen==='help'&&<HelpPage/>}
-      {['dashboard','categories','templates','assistant','profile','settings','help'].includes(screen)&&<SiteFooter className="workspace-footer workspace-page-footer"/>}
-      {screen==='preview'&&editing&&<ResumeWizard resume={editing} setResume={setEditing} step={9} setStep={setStep} onSaved={handleWizardSaved} busy={busy} toast={toast} navigate={navigate}/>}
-    </main>
-    {notice&&<div className={`toast ${error}`}><span className="toast-check">{error?<X size={16}/>:<Check size={16}/>}</span>{notice}<button onClick={()=>setNotice('')}><X size={15}/></button></div>}
-  </div></>;
+function App() {
+  const [user, setUser] = useState(null);
+  const [resumes, setResumes] = useState([]);
+  const [resumesLoading, setResumesLoading] = useState(false);
+  const [screen, setScreen] = useState('home');
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [editing, setEditing] = useState(null);
+  const [mobileNav, setMobileNav] = useState(false);
+  const [authForm, setAuthForm] = useState({
+    name: '',
+    email: '',
+    password: '',
+    confirm: '',
+    acceptedTerms: false,
+  });
+  const [step, setStep] = useState(1);
+  const [activeNav, setActiveNav] = useState('Overview');
+  const [profileName, setProfileName] = useState('');
+  const [selectedPurpose, setSelectedPurpose] = useState('student');
+  const [selectedTemplateId, setSelectedTemplateId] = useState('student');
+  const [isCreatingFlow, setIsCreatingFlow] = useState(false);
+
+  const toastTimer = useRef(null);
+  const authEpoch = useRef(0);
+
+  const toast = useCallback((msg, bad = false) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setNotice(msg);
+    setError(bad ? 'bad' : '');
+    toastTimer.current = setTimeout(() => {
+      setNotice('');
+      setError('');
+    }, bad ? 6000 : 3400);
+  }, []);
+
+  const navigate = useCallback((s, navLabel = null) => {
+    setScreen(s);
+    if (navLabel || NAV_FOR_SCREEN[s]) setActiveNav(navLabel || NAV_FOR_SCREEN[s]);
+    setMobileNav(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const loadResumes = useCallback(async () => {
+    setResumesLoading(true);
+    try {
+      const list = await api.resumes();
+      setResumes(list || []);
+      return list || [];
+    } catch {
+      return [];
+    } finally {
+      setResumesLoading(false);
+    }
+  }, []);
+
+  const refresh = useCallback(
+    async (nextScreen = null, throwOnError = false) => {
+      const epoch = ++authEpoch.current;
+      try {
+        const shouldParallelize = hasSessionHint();
+        const mePromise = api.me();
+        const resumesPromise = shouldParallelize ? api.resumes().catch(() => []) : null;
+
+        if (resumesPromise) {
+          setResumesLoading(true);
+        }
+
+        const u = await mePromise;
+        if (epoch !== authEpoch.current) return;
+
+        setSessionHint(true);
+        setUser(u);
+        setProfileName(u.name || '');
+
+        setScreen((prev) => {
+          const target =
+            nextScreen || (['home', 'login', 'signup'].includes(prev) ? 'dashboard' : null);
+          if (target) {
+            if (NAV_FOR_SCREEN[target]) setActiveNav(NAV_FOR_SCREEN[target]);
+            return target;
+          }
+          return prev;
+        });
+
+        if (resumesPromise) {
+          resumesPromise
+            .then((list) => {
+              if (epoch === authEpoch.current) setResumes(list || []);
+            })
+            .finally(() => {
+              if (epoch === authEpoch.current) setResumesLoading(false);
+            });
+        } else {
+          loadResumes();
+        }
+      } catch (err) {
+        if (epoch !== authEpoch.current) return;
+        setSessionHint(false);
+        setUser(null);
+        setResumesLoading(false);
+        if (throwOnError) throw err;
+      }
+    },
+    [loadResumes]
+  );
+
+  useEffect(() => {
+    refresh();
+    return () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    };
+  }, [refresh]);
+
+  const startCreateFlow = useCallback(() => {
+    const purpose = resolvePurpose('student');
+    setSelectedPurpose(purpose.id);
+    setSelectedTemplateId(purpose.recommendedTemplate);
+    setIsCreatingFlow(true);
+    navigate('categories', 'Create Resume');
+  }, [navigate]);
+
+  const startNew = useCallback(
+    (purposeOrCategory = 'custom', templateOverride = null) => {
+      const purpose = resolvePurpose(purposeOrCategory);
+      const chosenTemplate = templateOverride || purpose.recommendedTemplate || 'modern';
+      const fresh = blankResume(purpose.id);
+      fresh.templateId = chosenTemplate;
+      fresh.selectedTemplate = chosenTemplate;
+      if (user?.email) {
+        fresh.personalInformation.email = user.email;
+      }
+      if (user?.name) {
+        fresh.personalInformation.fullName = user.name;
+      }
+      setIsCreatingFlow(false);
+      setEditing(fresh);
+      setStep(1);
+      navigate('editor');
+    },
+    [navigate, user]
+  );
+
+  const openResume = useCallback(
+    async (id) => {
+      setBusy(true);
+      try {
+        const r = await api.resume(id);
+        setIsCreatingFlow(false);
+        setEditing(normalizeResumeData(r));
+        setStep(1);
+        navigate('editor');
+      } catch (e) {
+        toast(e.message, true);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [navigate, toast]
+  );
+
+  const handleWizardSaved = useCallback((saved) => {
+    if (!saved?._id) return;
+    setResumes((prev) => [saved, ...prev.filter((x) => x._id !== saved._id)]);
+  }, []);
+
+  const submitAuth = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const email = authForm.email.trim();
+      if (screen === 'signup') {
+        if (authForm.name.trim().length < 2) {
+          throw Error('Please enter your full name (at least 2 characters).');
+        }
+        if (!email) throw Error('Please enter a valid email address.');
+        if (
+          authForm.password.length < 10 ||
+          !/[A-Za-z]/.test(authForm.password) ||
+          !/[0-9]/.test(authForm.password)
+        ) {
+          throw Error('Password must be at least 10 characters and include a letter and a number.');
+        }
+        if (authForm.password !== authForm.confirm) {
+          throw Error('Your passwords do not match.');
+        }
+        if (!authForm.acceptedTerms) throw Error('Please accept the terms to continue.');
+
+        const registered = await api.register({
+          name: authForm.name.trim(),
+          email,
+          password: authForm.password,
+          acceptedTerms: true,
+        });
+        authEpoch.current += 1;
+        setAuthForm((f) => ({ ...f, password: '', confirm: '' }));
+        if (registered?.user) {
+          setSessionHint(true);
+          setUser(registered.user);
+          setProfileName(registered.user.name || '');
+          setResumes([]);
+          setResumesLoading(false);
+          navigate('dashboard');
+        } else {
+          await refresh('dashboard', true);
+        }
+        toast('Account created successfully.');
+      } else {
+        if (!email || !authForm.password) {
+          throw Error('Please enter your email and password.');
+        }
+        const loggedIn = await api.login({ email, password: authForm.password });
+        authEpoch.current += 1;
+        setAuthForm((f) => ({ ...f, password: '', confirm: '' }));
+        if (loggedIn?.user) {
+          setSessionHint(true);
+          setUser(loggedIn.user);
+          setProfileName(loggedIn.user.name || '');
+          navigate('dashboard');
+          loadResumes();
+        } else {
+          await refresh('dashboard', true);
+        }
+      }
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doLogout = useCallback(async () => {
+    if (busy) return;
+    authEpoch.current += 1;
+    setBusy(true);
+    try {
+      await api.logout();
+    } catch {
+      /* ignore network errors during logout */
+    } finally {
+      setSessionHint(false);
+      setUser(null);
+      setResumes([]);
+      setResumesLoading(false);
+      setEditing(null);
+      setSearch('');
+      setProfileName('');
+      setAuthForm({ name: '', email: '', password: '', confirm: '', acceptedTerms: false });
+      setActiveNav('Overview');
+      setBusy(false);
+      navigate('home');
+      toast('Signed out.');
+    }
+  }, [busy, navigate, toast]);
+
+  const actionResume = useCallback(
+    async (type, r) => {
+      try {
+        if (type === 'delete') {
+          if (!confirm('Delete this resume? This cannot be undone.')) return;
+          await api.remove(r._id);
+          setResumes((v) => v.filter((x) => x._id !== r._id));
+          toast('Resume deleted.');
+        } else if (type === 'duplicate') {
+          const copy = await api.duplicate(r._id);
+          setResumes((v) => [copy, ...v]);
+          toast('Resume duplicated.');
+        } else {
+          openResume(r._id);
+        }
+      } catch (e) {
+        toast(e.message, true);
+      }
+    },
+    [openResume, toast]
+  );
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return resumes;
+    return resumes.filter(
+      (r) =>
+        (r.title || '').toLowerCase().includes(q) ||
+        (r.category || '').toLowerCase().includes(q)
+    );
+  }, [resumes, search]);
+
+  const lazyFallback = (
+    <div className="workspace workspace-loading" role="status" aria-live="polite">
+      <div className="loading-pill">Loading view…</div>
+    </div>
+  );
+
+  return (
+    <>
+      <div className="app-shell">
+        {user && screen !== 'editor' && screen !== 'preview' && (
+          <>
+            <aside className={`sidebar ${mobileNav ? 'show' : ''}`}>
+              <button className="brand" onClick={() => navigate('dashboard', 'Overview')}>
+                <span className="brand-mark">
+                  <Sparkles size={18} />
+                </span>
+                <span>
+                  fullness<span className="brand-light">labs</span>
+                  <small>RESUME STUDIO</small>
+                </span>
+              </button>
+              <div className="side-caption">WORKSPACE</div>
+              <nav>
+                {[
+                  ['Overview', 'PanelLeft'],
+                  ['My Resumes', 'FileText'],
+                  ['Create Resume', 'Plus'],
+                  ['Templates', 'LayoutTemplate'],
+                  ['AI Assistant', 'Sparkles'],
+                ].map(([label, I]) => {
+                  const Icon = iconFor(I);
+                  return (
+                    <button
+                      key={label}
+                      className={`nav-item ${activeNav === label ? 'active' : ''}`}
+                      onClick={() => {
+                        if (label === 'Create Resume') startCreateFlow();
+                        else if (label === 'Templates') {
+                          setIsCreatingFlow(false);
+                          navigate('templates', label);
+                        } else if (label === 'AI Assistant') navigate('assistant', label);
+                        else navigate('dashboard', label);
+                      }}
+                    >
+                      <Icon size={17} />
+                      {label}
+                      {label === 'My Resumes' && <span className="nav-count">{resumes.length}</span>}
+                    </button>
+                  );
+                })}
+              </nav>
+              <div className="side-caption secondary-caption">ACCOUNT</div>
+              <nav>
+                {[
+                  ['Profile', 'UserRound'],
+                  ['Settings', 'Settings'],
+                  ['Help & Support', 'CircleHelp'],
+                ].map(([label, I]) => {
+                  const Icon = iconFor(I);
+                  return (
+                    <button
+                      className={`nav-item ${activeNav === label ? 'active' : ''}`}
+                      key={label}
+                      onClick={() =>
+                        navigate(label === 'Help & Support' ? 'help' : label.toLowerCase(), label)
+                      }
+                    >
+                      <Icon size={17} />
+                      {label}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  className="nav-item nav-logout"
+                  disabled={busy}
+                  onClick={doLogout}
+                >
+                  <LogOut size={17} />
+                  Log out
+                </button>
+              </nav>
+              <div className="sidebar-bottom">
+                <button className="profile-chip" onClick={() => navigate('profile')}>
+                  <div className="avatar">{user.name?.[0]?.toUpperCase() || 'U'}</div>
+                  <span>
+                    <b>{user.name}</b>
+                    <small>{user.email}</small>
+                  </span>
+                  <ChevronDown size={15} />
+                </button>
+              </div>
+            </aside>
+            <button className="mobile-menu" onClick={() => setMobileNav((v) => !v)}>
+              <Menu />
+            </button>
+          </>
+        )}
+        <main className={`${user && screen !== 'editor' && screen !== 'preview' ? 'main-with-sidebar' : ''}`}>
+          {screen === 'home' && <Landing navigate={navigate} />}
+          {(screen === 'login' || screen === 'signup') && (
+            <Auth
+              mode={screen}
+              setMode={navigate}
+              form={authForm}
+              setForm={setAuthForm}
+              onSubmit={submitAuth}
+              busy={busy}
+              back={() => navigate('home')}
+            />
+          )}
+          <Suspense fallback={lazyFallback}>
+            {screen === 'dashboard' && user && (
+              <Dashboard
+                user={user}
+                resumes={filtered}
+                allResumes={resumes}
+                resumesLoading={resumesLoading}
+                showAll={activeNav === 'My Resumes'}
+                search={search}
+                setSearch={setSearch}
+                navigate={navigate}
+                startNew={startCreateFlow}
+                actionResume={actionResume}
+              />
+            )}
+            {screen === 'categories' && (
+              <Categories
+                selectedPurpose={selectedPurpose}
+                onSelectPurpose={(p) => {
+                  const resolved = resolvePurpose(p);
+                  setSelectedPurpose(resolved.id);
+                  setSelectedTemplateId(resolved.recommendedTemplate);
+                }}
+                onNext={() => navigate('templates', 'Create Resume')}
+                navigate={navigate}
+              />
+            )}
+            {screen === 'editor' && editing && (
+              <ResumeWizard
+                resume={editing}
+                setResume={setEditing}
+                step={step}
+                setStep={setStep}
+                onSaved={handleWizardSaved}
+                busy={busy}
+                toast={toast}
+                navigate={navigate}
+              />
+            )}
+            {screen === 'templates' && (
+              <TemplateGallery
+                navigate={navigate}
+                isCreatingFlow={isCreatingFlow}
+                selectedPurpose={selectedPurpose}
+                selectedTemplateId={selectedTemplateId}
+                onSelectTemplate={(t) => setSelectedTemplateId(t.id)}
+                onBackToPurpose={() => navigate('categories', 'Create Resume')}
+                onConfirm={(t) => {
+                  if (editing && !isCreatingFlow) {
+                    setEditing({ ...editing, templateId: t.id, selectedTemplate: t.id });
+                    navigate('editor');
+                  } else {
+                    startNew(selectedPurpose, t.id);
+                  }
+                }}
+              />
+            )}
+            {screen === 'assistant' && <Assistant toast={toast} resumes={resumes} />}
+            {screen === 'profile' && user && (
+              <Profile
+                user={user}
+                name={profileName}
+                setName={setProfileName}
+                toast={toast}
+                refresh={refresh}
+              />
+            )}
+            {screen === 'settings' && (
+              <SettingsPage toast={toast} logout={doLogout} busy={busy} />
+            )}
+            {screen === 'help' && <HelpPage />}
+            {screen === 'preview' && editing && (
+              <ResumeWizard
+                resume={editing}
+                setResume={setEditing}
+                step={9}
+                setStep={setStep}
+                onSaved={handleWizardSaved}
+                busy={busy}
+                toast={toast}
+                navigate={navigate}
+              />
+            )}
+          </Suspense>
+          {['dashboard', 'categories', 'templates', 'assistant', 'profile', 'settings', 'help'].includes(screen) && (
+            <SiteFooter className="workspace-footer workspace-page-footer" />
+          )}
+        </main>
+        {notice && (
+          <div className={`toast ${error}`}>
+            <span className="toast-check">{error ? <X size={16} /> : <Check size={16} />}</span>
+            {notice}
+            <button onClick={() => setNotice('')}>
+              <X size={15} />
+            </button>
+          </div>
+        )}
+      </div>
+    </>
+  );
 }
 
-function Landing({navigate}){return <div className="landing"><header className="public-nav"><button className="brand dark-brand"><span className="brand-mark"><Sparkles size={18}/></span><span>fullness<span className="brand-light">labs</span><small>RESUME STUDIO</small></span></button><nav><a href="#how">How it works</a><a href="#templates">Templates</a><a href="#why">Why Fullness</a></nav><div><button className="btn-quiet" onClick={()=>navigate('login')}>Log in</button><button className="btn-primary compact" onClick={()=>navigate('signup')}>Get started <ArrowRight size={15}/></button></div></header><section className="hero"><div className="hero-copy"><div className="eyebrow hero-eyebrow"><span className="pulse-dot"/> YOUR NEXT CHAPTER STARTS HERE</div><h1>Build your future.<br/><em>One resume at a time.</em></h1><p>A clearer story changes everything. Bring your experience to life with thoughtful templates and a little help from AI.</p><div className="hero-actions"><button className="btn-primary large" onClick={()=>navigate('signup')}>Create your resume <ArrowRight size={17}/></button><button className="btn-outline large" onClick={()=>navigate('templates')}>Explore templates <ArrowUpRight size={17}/></button></div><div className="hero-proof"><div className="proof-avatars"><span>J</span><span>M</span><span>A</span><span>+</span></div><div><b>A better first impression</b><small>Thoughtfully designed for your next move</small></div></div></div><div className="hero-art"><div className="orbit orbit-a"/><div className="orbit orbit-b"/><div className="floating-label float-top"><Sparkles size={14}/> AI writing assistant</div><div className="floating-label float-side"><Check size={14}/> ATS-friendly layouts</div><ResumePaper resume={sampleResume()} template="modern"/><div className="art-glow"/></div></section><div className="trust-strip"><span>MADE FOR EVERY NEXT STEP</span>{['Students','New graduates','Career changers','Experienced leaders'].map(x=><b key={x}>{x}<i>·</i></b>)}</div><section className="section categories-section"><div className="section-heading"><div><span className="eyebrow">YOUR STORY, YOUR WAY</span><h2>Made for the path<br/>you’re on.</h2></div><p>Whether it’s your first role or your next big leap, start with a resume that feels like you.</p></div><div className="category-pills">{categories.slice(0,7).map(([t,d,I])=>{const Icon=iconFor(I);return <button key={t} onClick={()=>navigate('signup')}><Icon size={17}/><span>{t}</span><ArrowUpRight size={15}/></button>})}<button className="all-cats" onClick={()=>navigate('signup')}>All career paths <ArrowRight size={15}/></button></div></section><section className="how-section" id="how"><div className="section-heading centered"><span className="eyebrow">A LITTLE HELP GOES A LONG WAY</span><h2>From blank page to<br/><em>ready for what’s next.</em></h2><p>Everything you need to bring your professional story into focus.</p></div><div className="steps-row">{[['01','Find your format','Choose a layout that fits the way you want to be seen.','LayoutTemplate'],['02','Tell your story','Add the experiences, skills, and details that make you, you.','FileText'],['03','Make it yours','Get thoughtful writing suggestions, then refine every word.','WandSparkles']].map(([num,title,desc,I])=>{const Icon=iconFor(I);return <article className="step-card" key={num}><div className="step-num">{num}<Icon size={18}/></div><h3>{title}</h3><p>{desc}</p></article>})}</div></section><section className="templates-section" id="templates"><div className="section-heading"><div><span className="eyebrow">A GOOD PLACE TO START</span><h2>Find your kind<br/>of confident.</h2></div><button className="text-link" onClick={()=>navigate('templates')}>See all templates <ArrowRight size={15}/></button></div><div className="template-preview-row">{templates.slice(0,4).map((t,i)=><button className="template-tile" key={t.id} onClick={()=>navigate('templates')}><div className="tile-paper"><MiniResume color={t.color} layout={i}/></div><b>{t.name}</b><small>{['Versatile & polished','Less, but better','Made to be trusted','Room to express'][i]}</small></button>)}</div></section><section className="why-section" id="why"><div className="why-visual"><div className="why-note"><Sparkles/><span>Make your experience<br/>sound like you.</span></div><div className="why-score"><span>YOUR STORY, IN FOCUS</span><b>Clear, confident,<br/>completely yours.</b><div className="score-lines"><i/><i/><i/></div></div></div><div className="why-copy"><span className="eyebrow">MORE THAN A PRETTY PAGE</span><h2>Good work deserves<br/>a great introduction.</h2><p>Get the structure and momentum to say what you mean. Your experience stays yours; we just help it land.</p>{[['Built to be easy to read','Thoughtful layouts give your experience room to breathe.'],['AI that works with you','Make a draft clearer while keeping every detail honest.'],['Made for the next step','Flexible templates for every career stage.']].map(([a,b])=><div className="benefit" key={a}><span><Check size={15}/></span><div><b>{a}</b><small>{b}</small></div></div>)}</div></section><section className="faq-section"><div><span className="eyebrow">GOOD QUESTIONS</span><h2>A few things<br/>you might wonder.</h2></div><div className="faq-list">{[['Can I change my resume after I make it?','Absolutely. Your resume stays editable, and you can switch templates whenever you like.'],['Does the AI make things up?','AI suggestions are based on what you enter. Review every suggestion before adding it to your resume.'],['Can I download a PDF?','Yes. Open your resume and choose Download PDF to print or save an A4 PDF.'],['Is this only for experienced professionals?','Not at all. Fullness Labs has layouts and guidance for students, freshers, and every career stage.']].map(([q,a])=><details key={q}><summary>{q}<Plus size={17}/></summary><p>{a}</p></details>)}</div></section><footer className="footer"><a href="https://fullnesslabs.tech/" className="brand dark-brand"><span className="brand-mark"><Sparkles size={18}/></span><span>fullness<span className="brand-light">labs</span><small>RESUME STUDIO</small></span></a><span>Make room for what’s next.</span><div><a href="#how">How it works</a><a href="#templates">Templates</a><button onClick={()=>navigate('login')}>Log in</button></div><small className="footer-meta">© 2026 <a href="https://fullnesslabs.tech/">Fullness Labs</a> · <span className="footer-credit">DESIGN &amp; DEVELOPER: <b>SHAIK.JAILABDIN</b></span></small></footer></div>}
-
-const sampleResume=()=>({personalInformation:{fullName:'Jordan Morgan',professionalTitle:'Product designer',email:'jordan.morgan@email.com',phone:'+1 415 555 0182',location:'San Francisco, CA'},summary:'Product designer creating thoughtful digital experiences that make complex things feel simple.',experience:[{title:'Senior Product Designer',company:'Northstar Studio',startDate:'2022',endDate:'Present',description:'Led product design across a portfolio of customer-facing products, improving onboarding completion by 28%.'},{title:'Product Designer',company:'Fieldwork',startDate:'2019',endDate:'2022',description:'Partnered with product and engineering teams to bring new experiences to life.'}],education:[{degree:'BFA, Interaction Design',institution:'California College of the Arts',endDate:'2019'}],skills:['Product strategy','Prototyping','Figma','Design systems']});
-
-function SiteFooter({className='workspace-footer'}){return <footer className={className}><a href="https://fullnesslabs.tech/" className="brand dark-brand"><span className="brand-mark"><Sparkles size={15}/></span><span>fullness<span className="brand-light">labs</span></span></a><small className="footer-meta"><span className="footer-credit">DESIGN &amp; DEVELOPER: <b>SHAIK.JAILABDIN</b> · <a href="https://fullnesslabs.tech/">fullness labs</a></span></small></footer>}
-
-function Auth({mode,setMode,form,setForm,onSubmit,busy,back}){const signup=mode==='signup';return <section className="auth-page"><button className="back-link" onClick={back}><ChevronLeft size={16}/> Back to home</button><div className="auth-card"><button className="brand auth-brand"><span className="brand-mark"><Sparkles size={18}/></span><span>fullness<span className="brand-light">labs</span><small>RESUME STUDIO</small></span></button><span className="eyebrow">{signup?'A FRESH START':'WELCOME BACK'}</span><h1>{signup?'Make room for what’s next.':'Your next step awaits.'}</h1><p>{signup?'Create an account and bring your professional story into focus.':'Sign in to pick up where your story left off.'}</p><form onSubmit={onSubmit}>{signup&&<><label htmlFor="name">Full name</label><input id="name" autoComplete="name" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="e.g. Jordan Morgan" required/></>}<label htmlFor="email">Email address</label><input id="email" type="email" autoComplete="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})} placeholder="you@example.com" required/><label htmlFor="password">Password</label><input id="password" type="password" autoComplete={signup?'new-password':'current-password'} value={form.password} onChange={e=>setForm({...form,password:e.target.value})} placeholder={signup?'At least 10 characters':'Enter your password'} minLength={signup?10:1} required/>{signup&&<><label htmlFor="confirm">Confirm password</label><input id="confirm" type="password" autoComplete="new-password" value={form.confirm} onChange={e=>setForm({...form,confirm:e.target.value})} placeholder="Enter your password again" required/><label className="check-label"><input type="checkbox" checked={form.acceptedTerms} onChange={e=>setForm({...form,acceptedTerms:e.target.checked})}/> I agree to the terms and privacy policy.</label></>}{!signup&&<div className="remember-row"><label className="check-label"><input type="checkbox"/> Remember me</label></div>}<button className="btn-primary full" disabled={busy}>{busy?'Please wait…':signup?'Create account':'Log in'} <ArrowRight size={17}/></button></form><div className="auth-switch">{signup?'Already have an account?':'New to Fullness Labs?'} <button onClick={()=>setMode(signup?'login':'signup')}>{signup?'Log in':'Create an account'}</button></div><div className="auth-security"><ShieldCheck size={14}/> Your account and resume are private.</div></div><SiteFooter className="auth-footer"/></section>}
-
-function Dashboard({user,resumes,allResumes,showAll,search,setSearch,navigate,startNew,actionResume,busy,toast}){const allCount=allResumes.length,recent=search.trim()||showAll?resumes:[...resumes].slice(0,3),complete=allResumes.filter(r=>r.status==='completed').length,drafts=allResumes.filter(r=>r.status==='draft').length;return <div className="workspace"><header className="workspace-top"><div><span className="breadcrumb">WORKSPACE <ChevronRight size={13}/> {showAll?'MY RESUMES':'OVERVIEW'}</span><h1>Good to see you, {user.name?.split(' ')[0]||'there'}.</h1><p>Here’s a little snapshot of where your next move is taking shape.</p></div><div className="top-actions"><label className="searchbox"><Search size={16}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search your resumes"/><kbd>⌘ K</kbd></label><button type="button" className="btn-primary compact" onClick={()=>startNew('student')}><Plus size={15}/> Create Resume</button><button className="icon-button" title="Help" onClick={()=>navigate('help')}><CircleHelp size={17}/></button><button className="avatar" onClick={()=>navigate('profile')}>{user.name?.[0]?.toUpperCase()||'U'}</button></div></header><div className="welcome-banner"><div className="welcome-content"><span className="eyebrow">YOUR NEXT CHAPTER, IN PROGRESS</span><h2>Every great next step<br/>starts with a story.</h2><p>Let's make yours one to remember.</p><button className="btn-light" onClick={()=>startNew('student')}>Create a resume <ArrowRight size={16}/></button></div><div className="banner-art"><div className="banner-circle one"/><div className="banner-circle two"/><div className="floating-page"><div className="fp-head"><span/><i/><i/></div><b/><b/><div className="fp-columns"><i/><i/></div><b/><b/></div><Sparkles className="banner-spark" size={24}/></div></div><div className="stat-row">{[[allCount,'Total resumes','FileText'],[drafts,'In progress','PanelLeft'],[complete,'Ready to share','Check']].map(([n,l,I])=>{const Icon=iconFor(I);return <div className="stat-card" key={l}><div className="stat-icon"><Icon size={17}/></div><div><b>{n}</b><span>{l}</span></div><ArrowUpRight size={15} className="stat-trend"/></div>})}</div><div className="content-heading"><div><span className="eyebrow">{showAll?'ALL SAVED DRAFTS & RESUMES':'PICK UP WHERE YOU LEFT OFF'}</span><h2>Your resumes <span>{resumes.length}</span></h2></div><button className="btn-outline compact" onClick={()=>startNew('student')}>New resume <Plus size={15}/></button></div>{recent.length?<div className="resume-grid">{recent.map(r=><ResumeCard key={r._id} resume={r} actionResume={actionResume}/>)}</div>:<div className="empty-state"><div className="empty-art"><FileText size={25}/><Sparkles size={15}/></div><span className="eyebrow">A BLANK PAGE, FULL OF POSSIBILITY</span><h3>{search.trim()?'No matching resumes.':'Your next resume starts here.'}</h3><p>{search.trim()?'Try a different search term or create a new resume.':'Create your first resume and give your experience a thoughtful introduction.'}</p><button className="btn-primary" onClick={()=>startNew('student')}>Create your first resume <ArrowRight size={16}/></button></div>}<div className="dashboard-bottom"><div className="tip-card"><div className="tip-icon"><Sparkles size={16}/></div><div><span className="eyebrow">A SMALL TIP</span><b>Lead with what changed because of you.</b><p>Numbers, outcomes, and a little context can make a great story even stronger.</p></div><button onClick={()=>navigate('assistant')}><ArrowRight size={17}/></button></div><button className="quick-link" onClick={()=>navigate('templates')}><div className="quick-icon"><LayoutTemplate size={18}/></div><span><b>Explore your templates</b><small>Find a layout made for you</small></span><ArrowRight size={16}/></button></div></div>}
-
-function ResumeCard({resume,actionResume}){return <article className="resume-card"><div className="resume-card-actions"><button title="Duplicate" onClick={()=>actionResume('duplicate',resume)}><Copy size={15}/></button><button title="Delete" onClick={()=>actionResume('delete',resume)}><Trash2 size={15}/></button></div><button className="resume-thumb" onClick={()=>actionResume('edit',resume)}><MiniResume color={templates.find(t=>t.id===resume.templateId)?.color||'#7658f7'} layout={templates.findIndex(t=>t.id===resume.templateId)}/><span><Eye size={14}/> Preview</span></button><div className="resume-card-info"><div><span className={`status-dot ${resume.status==='completed'?'done':''}`}/>{resume.status==='completed'?'Ready to share':'In progress'}</div><h3>{resume.title||'Untitled resume'}</h3><p>{resume.category||'Custom'} <span>·</span> Updated {resume.updatedAt?new Date(resume.updatedAt).toLocaleDateString():'just now'}</p><button className="card-edit" onClick={()=>actionResume('edit',resume)}>Continue editing <ArrowRight size={15}/></button></div></article>}
-
-function Categories({selectedPurpose,onSelectPurpose,onNext,navigate}){
-  const active=resolvePurpose(selectedPurpose);
-  return <div className="workspace">
-    <div className="page-heading">
-      <button type="button" className="back-link" onClick={()=>navigate('dashboard')}><ChevronLeft size={15}/> Back to workspace</button>
-      <span className="eyebrow">STEP 1 OF SETUP · RESUME PURPOSE</span>
-      <h1>What type of resume do you want to create?</h1>
-      <p>Select one purpose below. We’ll recommend templates and customize sections for your goal.</p>
-    </div>
-    <div className="purpose-grid">
-      {RESUME_PURPOSES.map((p,i)=>{
-        const Icon=iconFor(p.icon);
-        const isSelected=active.id===p.id;
-        return <button key={p.id} type="button" aria-pressed={isSelected} className={`category-card purpose-card ${isSelected?'selected':''}`} onClick={()=>{onSelectPurpose(p.id);onNext()}}>
-          <div className="purpose-card-top">
-            <div className={`category-icon tint-${i%6}`}><Icon size={19}/></div>
-            {isSelected && <span className="purpose-selected-badge"><Check size={12}/> Selected</span>}
+const Landing = React.memo(function Landing({ navigate }) {
+  const heroResume = useMemo(() => sampleResume(), []);
+  return (
+    <div className="landing">
+      <header className="public-nav">
+        <button className="brand dark-brand">
+          <span className="brand-mark">
+            <Sparkles size={18} />
+          </span>
+          <span>
+            fullness<span className="brand-light">labs</span>
+            <small>RESUME STUDIO</small>
+          </span>
+        </button>
+        <nav>
+          <a href="#how">How it works</a>
+          <a href="#templates">Templates</a>
+          <a href="#why">Why Fullness</a>
+        </nav>
+        <div>
+          <button className="btn-quiet" onClick={() => navigate('login')}>
+            Log in
+          </button>
+          <button className="btn-primary compact" onClick={() => navigate('signup')}>
+            Get started <ArrowRight size={15} />
+          </button>
+        </div>
+      </header>
+      <section className="hero">
+        <div className="hero-copy">
+          <div className="eyebrow hero-eyebrow">
+            <span className="pulse-dot" /> YOUR NEXT CHAPTER STARTS HERE
           </div>
-          <b>{p.title}</b>
-          <span>{p.description}</span>
-          <div className="category-card-foot"><small>{isSelected?'SELECTED PURPOSE':'CLICK TO SELECT'}</small><ArrowUpRight size={16}/></div>
-        </button>;
-      })}
-    </div>
-  </div>;
-}
-
-function TemplateGallery({navigate,isCreatingFlow,selectedPurpose,selectedTemplateId,onSelectTemplate,onBackToPurpose,onConfirm}){
-  const [activeCategory,setActiveCategory]=useState('All');
-  const [previewTemplate,setPreviewTemplate]=useState(null);
-  const purpose=resolvePurpose(selectedPurpose);
-  const activeTemplate=templates.find(t=>t.id===selectedTemplateId)||templates[0];
-  const visibleTemplates=templates.filter(t=>activeCategory==='All'||t.category===activeCategory);
-  const previewSample={...sampleResume(),resumePurpose:purpose.id,category:purpose.title};
-
-  return <div className="workspace">
-    <div className="page-heading">
-      {isCreatingFlow && <button type="button" className="back-link" onClick={onBackToPurpose}><ChevronLeft size={15}/> Change resume purpose</button>}
-      <span className="eyebrow">{isCreatingFlow?`STEP 2 OF SETUP · ${purpose.title.toUpperCase()}`:'A LAYOUT FOR YOUR NEXT CHAPTER'}</span>
-      <h1>{isCreatingFlow?`Choose a template for your ${purpose.title}`:'Templates that let your work speak.'}</h1>
-      <p>Every template has a distinct layout and visual hierarchy. Your resume details stay intact whenever you switch.</p>
-    </div>
-
-    <div className="template-filter-bar" role="tablist" aria-label="Template categories">
-      {TEMPLATE_CATEGORIES.map(cat=><button key={cat} type="button" role="tab" aria-selected={activeCategory===cat} className={`template-filter-pill ${activeCategory===cat?'active':''}`} onClick={()=>setActiveCategory(cat)}>{cat}</button>)}
-    </div>
-
-    <div className="template-gallery">
-      {visibleTemplates.map(t=>{
-        const isSelected=activeTemplate.id===t.id;
-        const recommended=t.suitableFor?.includes(purpose.id);
-        return <article className={`gallery-card ${isSelected?'selected':''}`} key={t.id}>
-          <div className="gallery-preview">
-            <ResumePaper resume={previewSample} template={t.id}/>
-            <span className="gallery-tag">{t.category}</span>
-            {recommended && <span className="gallery-rec-tag">Recommended for {purpose.title.replace(/\s+Resume$/,'')}</span>}
-            {isSelected && <span className="gallery-selected-badge"><Check size={12}/> Selected</span>}
+          <h1>
+            Build your future.
+            <br />
+            <em>One resume at a time.</em>
+          </h1>
+          <p>
+            A clearer story changes everything. Bring your experience to life with thoughtful
+            templates and a little help from AI.
+          </p>
+          <div className="hero-actions">
+            <button className="btn-primary large" onClick={() => navigate('signup')}>
+              Create your resume <ArrowRight size={17} />
+            </button>
+            <button className="btn-outline large" onClick={() => navigate('templates')}>
+              Explore templates <ArrowUpRight size={17} />
+            </button>
           </div>
-          <div className="gallery-info">
+          <div className="hero-proof">
+            <div className="proof-avatars">
+              <span>J</span>
+              <span>M</span>
+              <span>A</span>
+              <span>+</span>
+            </div>
             <div>
-              <h3>{t.name}</h3>
-              <p>{t.desc}</p>
+              <b>A better first impression</b>
+              <small>Thoughtfully designed for your next move</small>
             </div>
-            <div className="gallery-card-btns">
-              <button type="button" className="btn-outline compact" onClick={()=>setPreviewTemplate(t)}><Eye size={14}/> Preview</button>
-              <button type="button" className={isSelected?'btn-primary compact':'btn-outline compact'} aria-pressed={isSelected} onClick={()=>{onSelectTemplate(t);onConfirm(t)}}>{isSelected?'Selected':'Select Template'}</button>
-            </div>
-          </div>
-        </article>;
-      })}
-    </div>
-
-    {previewTemplate && <div className="template-modal-backdrop" role="dialog" aria-modal="true" aria-label={`Preview ${previewTemplate.name}`} onClick={()=>setPreviewTemplate(null)}>
-      <div className="template-modal" onClick={e=>e.stopPropagation()}>
-        <div className="template-modal-head">
-          <div>
-            <b>{previewTemplate.name}</b>
-            <small>{previewTemplate.category} · {previewTemplate.desc}</small>
-          </div>
-          <div className="template-modal-actions">
-            <button type="button" className="btn-primary compact" onClick={()=>{onSelectTemplate(previewTemplate);setPreviewTemplate(null);onConfirm(previewTemplate)}}>Select Template</button>
-            <button type="button" className="icon-button" aria-label="Close preview" onClick={()=>setPreviewTemplate(null)}><X size={16}/></button>
           </div>
         </div>
-        <div className="template-modal-body">
-          <ResumePaper resume={previewSample} template={previewTemplate.id}/>
+        <div className="hero-art">
+          <div className="orbit orbit-a" />
+          <div className="orbit orbit-b" />
+          <div className="floating-label float-top">
+            <Sparkles size={14} /> AI writing assistant
+          </div>
+          <div className="floating-label float-side">
+            <Check size={14} /> ATS-friendly layouts
+          </div>
+          <ResumePaper resume={heroResume} template="modern" />
+          <div className="art-glow" />
+        </div>
+      </section>
+      <div className="trust-strip">
+        <span>MADE FOR EVERY NEXT STEP</span>
+        {['Students', 'New graduates', 'Career changers', 'Experienced leaders'].map((x) => (
+          <b key={x}>
+            {x}
+            <i>·</i>
+          </b>
+        ))}
+      </div>
+      <section className="section categories-section">
+        <div className="section-heading">
+          <div>
+            <span className="eyebrow">YOUR STORY, YOUR WAY</span>
+            <h2>
+              Made for the path
+              <br />
+              you’re on.
+            </h2>
+          </div>
+          <p>
+            Whether it’s your first role or your next big leap, start with a resume that feels like
+            you.
+          </p>
+        </div>
+        <div className="category-pills">
+          {categories.slice(0, 7).map(([t, d, I]) => {
+            const Icon = iconFor(I);
+            return (
+              <button key={t} onClick={() => navigate('signup')}>
+                <Icon size={17} />
+                <span>{t}</span>
+                <ArrowUpRight size={15} />
+              </button>
+            );
+          })}
+          <button className="all-cats" onClick={() => navigate('signup')}>
+            All career paths <ArrowRight size={15} />
+          </button>
+        </div>
+      </section>
+      <section className="how-section" id="how">
+        <div className="section-heading centered">
+          <span className="eyebrow">A LITTLE HELP GOES A LONG WAY</span>
+          <h2>
+            From blank page to
+            <br />
+            <em>ready for what’s next.</em>
+          </h2>
+          <p>Everything you need to bring your professional story into focus.</p>
+        </div>
+        <div className="steps-row">
+          {[
+            [
+              '01',
+              'Find your format',
+              'Choose a layout that fits the way you want to be seen.',
+              'LayoutTemplate',
+            ],
+            [
+              '02',
+              'Tell your story',
+              'Add the experiences, skills, and details that make you, you.',
+              'FileText',
+            ],
+            [
+              '03',
+              'Make it yours',
+              'Get thoughtful writing suggestions, then refine every word.',
+              'WandSparkles',
+            ],
+          ].map(([num, title, desc, I]) => {
+            const Icon = iconFor(I);
+            return (
+              <article className="step-card" key={num}>
+                <div className="step-num">
+                  {num}
+                  <Icon size={18} />
+                </div>
+                <h3>{title}</h3>
+                <p>{desc}</p>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+      <section className="templates-section" id="templates">
+        <div className="section-heading">
+          <div>
+            <span className="eyebrow">A GOOD PLACE TO START</span>
+            <h2>
+              Find your kind
+              <br />
+              of confident.
+            </h2>
+          </div>
+          <button className="text-link" onClick={() => navigate('templates')}>
+            See all templates <ArrowRight size={15} />
+          </button>
+        </div>
+        <div className="template-preview-row">
+          {templates.slice(0, 4).map((t, i) => (
+            <button className="template-tile" key={t.id} onClick={() => navigate('templates')}>
+              <div className="tile-paper">
+                <MiniResume color={t.color} layout={i} />
+              </div>
+              <b>{t.name}</b>
+              <small>
+                {['Versatile & polished', 'Less, but better', 'Made to be trusted', 'Room to express'][i]}
+              </small>
+            </button>
+          ))}
+        </div>
+      </section>
+      <section className="why-section" id="why">
+        <div className="why-visual">
+          <div className="why-note">
+            <Sparkles />
+            <span>
+              Make your experience
+              <br />
+              sound like you.
+            </span>
+          </div>
+          <div className="why-score">
+            <span>YOUR STORY, IN FOCUS</span>
+            <b>
+              Clear, confident,
+              <br />
+              completely yours.
+            </b>
+            <div className="score-lines">
+              <i />
+              <i />
+              <i />
+            </div>
+          </div>
+        </div>
+        <div className="why-copy">
+          <span className="eyebrow">MORE THAN A PRETTY PAGE</span>
+          <h2>
+            Good work deserves
+            <br />a great introduction.
+          </h2>
+          <p>
+            Get the structure and momentum to say what you mean. Your experience stays yours; we
+            just help it land.
+          </p>
+          {[
+            ['Built to be easy to read', 'Thoughtful layouts give your experience room to breathe.'],
+            ['AI that works with you', 'Make a draft clearer while keeping every detail honest.'],
+            ['Made for the next step', 'Flexible templates for every career stage.'],
+          ].map(([a, b]) => (
+            <div className="benefit" key={a}>
+              <span>
+                <Check size={15} />
+              </span>
+              <div>
+                <b>{a}</b>
+                <small>{b}</small>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+      <section className="faq-section">
+        <div>
+          <span className="eyebrow">GOOD QUESTIONS</span>
+          <h2>
+            A few things
+            <br />
+            you might wonder.
+          </h2>
+        </div>
+        <div className="faq-list">
+          {[
+            [
+              'Can I change my resume after I make it?',
+              'Absolutely. Your resume stays editable, and you can switch templates whenever you like.',
+            ],
+            [
+              'Does the AI make things up?',
+              'AI suggestions are based on what you enter. Review every suggestion before adding it to your resume.',
+            ],
+            [
+              'Can I download a PDF?',
+              'Yes. Open your resume and choose Download PDF to print or save an A4 PDF.',
+            ],
+            [
+              'Is this only for experienced professionals?',
+              'Not at all. Fullness Labs has layouts and guidance for students, freshers, and every career stage.',
+            ],
+          ].map(([q, a]) => (
+            <details key={q}>
+              <summary>
+                {q}
+                <Plus size={17} />
+              </summary>
+              <p>{a}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+      <footer className="footer">
+        <a href="https://fullnesslabs.tech/" className="brand dark-brand">
+          <span className="brand-mark">
+            <Sparkles size={18} />
+          </span>
+          <span>
+            fullness<span className="brand-light">labs</span>
+            <small>RESUME STUDIO</small>
+          </span>
+        </a>
+        <span>Make room for what’s next.</span>
+        <div>
+          <a href="#how">How it works</a>
+          <a href="#templates">Templates</a>
+          <button onClick={() => navigate('login')}>Log in</button>
+        </div>
+        <small className="footer-meta">
+          © 2026 <a href="https://fullnesslabs.tech/">Fullness Labs</a> ·{' '}
+          <span className="footer-credit">
+            DESIGN &amp; DEVELOPER: <b>SHAIK.JAILABDIN</b>
+          </span>
+        </small>
+      </footer>
+    </div>
+  );
+});
+
+function Auth({ mode, setMode, form, setForm, onSubmit, busy, back }) {
+  const signup = mode === 'signup';
+  return (
+    <section className="auth-page">
+      <button className="back-link" onClick={back}>
+        <ChevronLeft size={16} /> Back to home
+      </button>
+      <div className="auth-card">
+        <button className="brand auth-brand">
+          <span className="brand-mark">
+            <Sparkles size={18} />
+          </span>
+          <span>
+            fullness<span className="brand-light">labs</span>
+            <small>RESUME STUDIO</small>
+          </span>
+        </button>
+        <span className="eyebrow">{signup ? 'A FRESH START' : 'WELCOME BACK'}</span>
+        <h1>{signup ? 'Make room for what’s next.' : 'Your next step awaits.'}</h1>
+        <p>
+          {signup
+            ? 'Create an account and bring your professional story into focus.'
+            : 'Sign in to pick up where your story left off.'}
+        </p>
+        <form onSubmit={onSubmit}>
+          {signup && (
+            <>
+              <label htmlFor="name">Full name</label>
+              <input
+                id="name"
+                autoComplete="name"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                placeholder="e.g. Jordan Morgan"
+                required
+              />
+            </>
+          )}
+          <label htmlFor="email">Email address</label>
+          <input
+            id="email"
+            type="email"
+            autoComplete="email"
+            value={form.email}
+            onChange={(e) => setForm({ ...form, email: e.target.value })}
+            placeholder="you@example.com"
+            required
+          />
+          <label htmlFor="password">Password</label>
+          <input
+            id="password"
+            type="password"
+            autoComplete={signup ? 'new-password' : 'current-password'}
+            value={form.password}
+            onChange={(e) => setForm({ ...form, password: e.target.value })}
+            placeholder={signup ? 'At least 10 characters' : 'Enter your password'}
+            minLength={signup ? 10 : 1}
+            required
+          />
+          {signup && (
+            <>
+              <label htmlFor="confirm">Confirm password</label>
+              <input
+                id="confirm"
+                type="password"
+                autoComplete="new-password"
+                value={form.confirm}
+                onChange={(e) => setForm({ ...form, confirm: e.target.value })}
+                placeholder="Enter your password again"
+                required
+              />
+              <label className="check-label">
+                <input
+                  type="checkbox"
+                  checked={form.acceptedTerms}
+                  onChange={(e) => setForm({ ...form, acceptedTerms: e.target.checked })}
+                />{' '}
+                I agree to the terms and privacy policy.
+              </label>
+            </>
+          )}
+          {!signup && (
+            <div className="remember-row">
+              <label className="check-label">
+                <input type="checkbox" /> Remember me
+              </label>
+            </div>
+          )}
+          <button className="btn-primary full" disabled={busy}>
+            {busy ? 'Please wait…' : signup ? 'Create account' : 'Log in'} <ArrowRight size={17} />
+          </button>
+        </form>
+        <div className="auth-switch">
+          {signup ? 'Already have an account?' : 'New to Fullness Labs?'}{' '}
+          <button onClick={() => setMode(signup ? 'login' : 'signup')}>
+            {signup ? 'Log in' : 'Create an account'}
+          </button>
+        </div>
+        <div className="auth-security">
+          <ShieldCheck size={14} /> Your account and resume are private.
         </div>
       </div>
-    </div>}
-  </div>;
+      <SiteFooter className="auth-footer" />
+    </section>
+  );
 }
-
-function MiniResume({color,layout=0}){return <div className={`mini-resume mini-layout-${Math.max(0,layout)}`}><div className="mini-side" style={{backgroundColor:color}}><i/><b/><b/><b/><span/><span/><span/></div><div className="mini-main"><b/><i/><div/><div/><div/><b/><div/><div/><b/><div/><div/></div></div>}
-
-function Assistant({toast}){const [action,setAction]=useState('Improve'),[text,setText]=useState(''),[result,setResult]=useState(''),[loading,setLoading]=useState(false),[resumeList,setResumeList]=useState([]),[selected,setSelected]=useState(''),[analysis,setAnalysis]=useState(null),[job,setJob]=useState('');const run=async()=>{if(!text.trim()){toast('Add a little text first so we have something to work with.',true);return}setLoading(true);try{const r=await api.improve({action,text});setResult(r.text);toast('Your suggestion is ready. Review it before using it.')}catch(e){toast(e.message,true)}finally{setLoading(false)}};const loadATS=async()=>{setLoading(true);try{const list=await api.resumes();setResumeList(list||[]);if(!selected&&list?.length)setSelected(list[0]._id);if(!list?.length)toast('Create a resume first, then you can review it here.',true)}catch(e){toast(e.message,true)}finally{setLoading(false)}};const analyze=async()=>{const current=resumeList.find(r=>r._id===selected);if(!current){toast('Choose a resume to review.',true);return}setLoading(true);try{setAnalysis(await api.analyze({resume:current,jobDescription:job}));}catch(e){toast(e.message,true)}finally{setLoading(false)}};return <div className="workspace"><div className="page-heading"><span className="eyebrow">YOUR THOUGHTFUL WRITING PARTNER</span><h1>Say it with<br/>a little more clarity.</h1><p>Keep your experience yours. Get a clearer first draft, then make it sound like you.</p></div><div className="assistant-layout"><div className="assistant-box"><div className="assistant-label"><div className="ai-orb"><Sparkles size={18}/></div><div><b>Writing assistant</b><small>Your experience stays yours</small></div><span className="secure-label"><ShieldCheck size={14}/> PRIVATE</span></div><div className="ai-action-row">{['Improve','Rewrite','Shorten','Expand','Professionalize'].map(x=><button className={action===x?'picked':''} onClick={()=>setAction(x)} key={x}>{x}</button>)}</div><label className="form-field">What would you like help with?<textarea rows="8" value={text} onChange={e=>setText(e.target.value)} placeholder="Paste a summary, experience bullet, or project description. AI suggestions use only the information you provide."/></label><div className="assistant-footer"><span><ShieldCheck size={14}/> Always review AI suggestions for accuracy.</span><button className="btn-primary" onClick={run} disabled={loading}><Sparkles size={15}/>{loading?'Working…':`${action} writing`} <ArrowRight size={15}/></button></div>{result&&<div className="ai-result"><span className="eyebrow">SUGGESTION · REVIEW BEFORE USING</span><p>{result}</p><button className="btn-outline compact" onClick={()=>{navigator.clipboard?.writeText(result);toast('Suggestion copied.')}}>Copy suggestion <Copy size={14}/></button></div>}</div><aside className="assistant-aside"><div className="ats-card"><div className="ats-icon"><BarChart3 size={18}/></div><span className="eyebrow">ATS CHECKER</span><h3>A clearer resume starts with a quick review.</h3><p>Check completeness, contact details, and readability. Suggestions are a guide, not a hiring guarantee.</p>{resumeList.length===0?<button className="btn-outline compact" onClick={loadATS} disabled={loading}>Choose a resume <ArrowRight size={14}/></button>:<><select className="ats-select" aria-label="Resume to analyze" value={selected} onChange={e=>setSelected(e.target.value)}>{resumeList.map(r=><option key={r._id} value={r._id}>{r.title||'Untitled resume'}</option>)}</select><textarea className="ats-job" value={job} onChange={e=>setJob(e.target.value)} rows="3" placeholder="Optional: paste a job description"/><button className="btn-outline compact" onClick={analyze} disabled={loading}>Analyze resume <ArrowRight size={14}/></button></>}{analysis&&<div className="ats-result"><b>Review score: {analysis.score ?? '—'} / 100</b>{analysis.feedback?.map((f,i)=><p key={i}><strong>{f.section}:</strong> {f.message}</p>)}{analysis.suggestions?.map((s,i)=><p key={`s${i}`}>• {s}</p>)}</div>}</div><div className="assistant-note"><Sparkles size={16}/><p><b>Stay true to your story.</b><br/>AI suggestions are a starting point. Keep only what reflects your real experience.</p></div></aside></div></div>}
-
-function Profile({user,name,setName,toast,refresh}){return <div className="workspace"><div className="page-heading"><span className="eyebrow">YOUR ACCOUNT</span><h1>A little about you.</h1><p>Your profile details are private and only used to support your resume workspace.</p></div><div className="settings-card"><div className="profile-large">{user.name?.[0]?.toUpperCase()||'U'}</div><div className="field-grid"><label className="form-field">Full name<input value={name} onChange={e=>setName(e.target.value)}/></label><label className="form-field">Email address<input value={user.email} disabled/><span className="field-hint">Email address is verified and cannot be changed here.</span></label><label className="form-field">Member since<input value={user.createdAt?new Date(user.createdAt).toLocaleDateString():'—'} disabled/></label></div><button className="btn-primary" onClick={async()=>{try{await api.profile({name});await refresh();toast('Profile updated.')}catch(e){toast(e.message,true)}}}>Save profile <Check size={15}/></button></div></div>}
-function SettingsPage({toast,logout,busy}){return <div className="workspace"><div className="page-heading"><span className="eyebrow">YOUR PREFERENCES</span><h1>Settings, made simple.</h1><p>Manage your workspace and account security.</p></div><div className="settings-card settings-list"><div className="settings-row"><div className="settings-row-icon"><ShieldCheck/></div><span><b>Account security</b><small>Your sessions are protected by secure sign-in.</small></span><button type="button" onClick={()=>toast('Your account is protected by bcrypt passwords and HTTP-only session cookies.')}>Manage <ArrowRight size={14}/></button></div><div className="settings-row"><div className="settings-row-icon"><LogOut/></div><span><b>Sign out</b><small>End your current session on this device.</small></span><button type="button" disabled={busy} onClick={logout}>Log out <ArrowRight size={14}/></button></div><div className="settings-row"><div className="settings-row-icon"><Trash2/></div><span><b>Delete account</b><small>Request permanent account and data deletion.</small></span><button type="button" className="danger-link" onClick={()=>toast('Contact support to request account deletion.')}>Contact support <ArrowRight size={14}/></button></div></div></div>}
-function HelpPage(){return <div className="workspace"><div className="page-heading"><span className="eyebrow">HERE WHEN YOU NEED US</span><h1>A hand with your next step.</h1><p>Find a few helpful answers as you build your resume.</p></div><div className="help-grid">{[['Getting started','Choose a career path, then add your details one step at a time.','Sparkles'],['Templates','Switch templates from the editor. Your content stays in place.','LayoutTemplate'],['PDF download','Choose Download PDF in the editor, then save from your browser’s print dialog.','Download'],['AI suggestions','Suggestions use only the content you submit. Review them for accuracy.','ShieldCheck']].map(([a,b,I])=>{const Icon=iconFor(I);return <article key={a}><Icon size={19}/><h3>{a}</h3><p>{b}</p></article>})}</div></div>}
 
 export default App;

@@ -87,14 +87,89 @@ export function resolveApiBaseUrl(env = import.meta.env) {
 }
 
 const API = resolveApiBaseUrl();
+const DEFAULT_REQUEST_TIMEOUT_MS = 20000;
+const SESSION_HINT_KEY = 'fl_session_hint';
 let refreshInFlight = null;
+const inflightGets = new Map();
+
+export function hasSessionHint() {
+  try {
+    return typeof window !== 'undefined' && window.localStorage?.getItem(SESSION_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setSessionHint(active) {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (active) {
+      window.localStorage.setItem(SESSION_HINT_KEY, '1');
+    } else {
+      window.localStorage.removeItem(SESSION_HINT_KEY);
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS) {
+  const { signal: externalSignal, ...restOptions } = options;
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+
+  const timer =
+    typeof timeoutMs === 'number' && timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : null;
+
+  try {
+    return await fetch(url, {
+      ...restOptions,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (timedOut) {
+      const timeoutErr = new Error('Request timed out. The server may be waking up — please try again.');
+      timeoutErr.code = 'TIMEOUT';
+      throw timeoutErr;
+    }
+    if (err?.name === 'AbortError' && externalSignal?.aborted) {
+      throw err;
+    }
+    throw new Error(
+      'Unable to reach the Fullness Labs server. Please verify the API URL and CORS configuration.'
+    );
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+}
 
 async function refreshSession() {
   if (!refreshInFlight) {
-    refreshInFlight = fetch(`${API}/auth/refresh`, {
-      method: 'POST',
-      credentials: 'include',
-    }).finally(() => {
+    refreshInFlight = fetchWithTimeout(
+      `${API}/auth/refresh`,
+      {
+        method: 'POST',
+        credentials: 'include',
+      },
+      DEFAULT_REQUEST_TIMEOUT_MS
+    ).finally(() => {
       refreshInFlight = null;
     });
   }
@@ -102,56 +177,75 @@ async function refreshSession() {
 }
 
 export async function request(path, options = {}) {
-  const { _retried = false, ...fetchOptions } = options;
+  const { _retried = false, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, ...fetchOptions } = options;
   const cleanPath = String(path || '').startsWith('/api/')
     ? String(path).slice(4)
     : path === '/api'
       ? ''
       : path;
+  const method = String(fetchOptions.method || 'GET').toUpperCase();
+  const canDeduplicate = method === 'GET' && !_retried && !fetchOptions.signal;
+
+  if (canDeduplicate && inflightGets.has(cleanPath)) {
+    return inflightGets.get(cleanPath);
+  }
+
   const headers = {
     ...(fetchOptions.body ? { 'Content-Type': 'application/json' } : {}),
     ...fetchOptions.headers,
   };
 
-  let response;
-  try {
-    response = await fetch(`${API}${cleanPath}`, {
-      credentials: 'include',
-      ...fetchOptions,
-      headers,
-    });
-  } catch {
-    throw new Error(
-      'Unable to reach the Fullness Labs server. Please verify the API URL and CORS configuration.'
+  const run = async () => {
+    const response = await fetchWithTimeout(
+      `${API}${cleanPath}`,
+      {
+        credentials: 'include',
+        ...fetchOptions,
+        headers,
+      },
+      timeoutMs
     );
-  }
 
-  let body = {};
-  try {
-    body = await response.json();
-  } catch {
-    /* empty response */
-  }
-
-  if (response.status === 401 && !_retried && path !== '/auth/refresh' && path !== '/auth/login') {
+    let body = {};
     try {
-      const refreshed = await refreshSession();
-      if (refreshed.ok) {
-        return request(path, { ...options, _retried: true });
-      }
+      body = await response.json();
     } catch {
-      // Fall through to standard 401 error below
+      /* empty response */
     }
+
+    if (response.status === 401 && !_retried && path !== '/auth/refresh' && path !== '/auth/login') {
+      try {
+        const refreshed = await refreshSession();
+        if (refreshed.ok) {
+          return request(path, { ...options, _retried: true });
+        }
+      } catch {
+        // Fall through to standard 401 error below
+      }
+    }
+
+    if (!response.ok) {
+      if (response.status === 401) {
+        setSessionHint(false);
+      }
+      const err = new Error(
+        body.errors?.[0]?.message || body.message || 'Something went wrong. Please try again.'
+      );
+      err.status = response.status;
+      throw err;
+    }
+    return body.data;
+  };
+
+  if (!canDeduplicate) {
+    return run();
   }
 
-  if (!response.ok) {
-    const err = new Error(
-      body.errors?.[0]?.message || body.message || 'Something went wrong. Please try again.'
-    );
-    err.status = response.status;
-    throw err;
-  }
-  return body.data;
+  const pending = run().finally(() => {
+    inflightGets.delete(cleanPath);
+  });
+  inflightGets.set(cleanPath, pending);
+  return pending;
 }
 
 export function resolveMediaUrl(rawUrl) {

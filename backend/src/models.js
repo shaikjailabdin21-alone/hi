@@ -5,7 +5,7 @@ const { Schema } = mongoose;
 const userSchema = new Schema(
   {
     name: { type: String, required: true, trim: true, minlength: 2, maxlength: 100 },
-    email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     passwordHash: { type: String, required: true, select: false },
     profile: {
       avatarUrl: String,
@@ -27,7 +27,7 @@ const userSchema = new Schema(
 
 const resumeSchema = new Schema(
   {
-    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     title: { type: String, trim: true, maxlength: 120, default: 'Untitled resume' },
     category: { type: String, required: true, maxlength: 80, default: 'Custom' },
     resumePurpose: { type: String, trim: true, maxlength: 80, default: 'custom' },
@@ -63,13 +63,14 @@ resumeSchema.index({ userId: 1, updatedAt: -1 });
 const mediaAssetSchema = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    token: { type: String, required: true, unique: true, index: true },
+    token: { type: String, required: true, unique: true },
     mimeType: { type: String, required: true, enum: ['image/jpeg', 'image/png', 'image/webp'] },
     size: { type: Number, required: true },
     data: { type: Buffer, required: true },
   },
   { timestamps: true }
 );
+mediaAssetSchema.index({ token: 1, userId: 1 });
 
 const sessionSchema = new Schema({
   userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
@@ -78,6 +79,7 @@ const sessionSchema = new Schema({
   createdAt: { type: Date, default: Date.now },
 });
 sessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+sessionSchema.index({ refreshTokenHash: 1, expiresAt: 1 });
 
 export const User = mongoose.models.User || mongoose.model('User', userSchema);
 export const Resume = mongoose.models.Resume || mongoose.model('Resume', resumeSchema);

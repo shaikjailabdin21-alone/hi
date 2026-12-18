@@ -2,6 +2,7 @@ import dotenv from 'dotenv';
 dotenv.config({ path: new URL('../.env', import.meta.url), quiet: true });
 import mongoose from 'mongoose';
 import app from './app.js';
+import { connectDatabase } from './db.js';
 
 const port = Number(process.env.PORT || 4000);
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
@@ -18,8 +19,12 @@ mongoose.connection.on('error', (err) => {
   console.error('MongoDB connection error:', err.message);
 });
 
-await mongoose.connect(process.env.MONGODB_URI);
+// Bind HTTP port immediately so platform health checks pass while MongoDB warms up
 const server = app.listen(port, () => console.log(`Fullness Labs API listening on ${port}`));
+
+connectDatabase(process.env.MONGODB_URI).catch((err) => {
+  console.error('Initial MongoDB connection failed:', err.message);
+});
 
 async function shutdown() {
   server.close(async () => {

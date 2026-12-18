@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { Session, User } from './models.js';
+import { ensureDatabaseConnected } from './db.js';
 
 export const sha = (value) => crypto.createHash('sha256').update(value).digest('hex');
 export const randomToken = () => crypto.randomBytes(48).toString('base64url');
@@ -90,13 +91,22 @@ export async function requireAuth(req, res, next) {
       issuer: 'fullness-labs',
       audience: 'access',
     });
-    const user = await User.findById(payload.sub);
+    const dbReady = await ensureDatabaseConnected();
+    if (!dbReady) {
+      return res.status(503).json({ success: false, message: 'Database service temporarily unavailable. Please try again.' });
+    }
+    const user = await User.findById(payload.sub)
+      .select('_id name email profile createdAt')
+      .lean();
     if (!user) {
       return res.status(401).json({ success: false, message: 'Please sign in to continue.' });
     }
-    req.user = user;
+    req.user = { ...user, id: String(user._id) };
     next();
-  } catch {
+  } catch (err) {
+    if (err?.name === 'MongoServerSelectionError' || err?.name === 'MongoNetworkError') {
+      return res.status(503).json({ success: false, message: 'Database service temporarily unavailable. Please try again.' });
+    }
     return res.status(401).json({ success: false, message: 'Your session has expired. Please sign in again.' });
   }
 }

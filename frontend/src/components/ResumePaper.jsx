@@ -36,7 +36,7 @@ export function AuthenticatedImage({ src, alt = 'Profile portrait', className = 
   return <img src={displaySrc} alt={alt} className={className} crossOrigin="use-credentials" />;
 }
 
-export default function ResumePaper({ resume, template }) {
+function ResumePaper({ resume, template }) {
   const data = normalizeResumeData(resume);
   const p = data.personalInformation;
   const tpl = template || data.selectedTemplate || data.templateId || 'modern';
@@ -291,3 +291,5 @@ export default function ResumePaper({ resume, template }) {
     </article>
   );
 }
+
+export default React.memo(ResumePaper);

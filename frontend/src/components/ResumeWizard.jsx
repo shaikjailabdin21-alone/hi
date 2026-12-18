@@ -20,7 +20,6 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api.js';
-import { downloadResumeDocx } from '../utils/docxExport.js';
 import {
   ADDITIONAL_GROUPS,
   SKILL_CATEGORIES,
@@ -342,6 +341,7 @@ export default function ResumeWizard({
   const handleDownloadDocx = async () => {
     setDocxBusy(true);
     try {
+      const { downloadResumeDocx } = await import('../utils/docxExport.js');
       await downloadResumeDocx(latestResumeRef.current);
       toast?.('Word document (.docx) downloaded.');
     } catch (err) {

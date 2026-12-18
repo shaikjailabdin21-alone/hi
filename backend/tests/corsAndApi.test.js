@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import mongoose from 'mongoose';
 import { normalizeOrigin, getAllowedOrigins, isLocalDevOrigin } from '../src/corsConfig.js';
 import { cookieOptions } from '../src/security.js';
+import { connectDatabase } from '../src/db.js';
 import app from '../src/app.js';
 
 function waitForPort(port, host = '127.0.0.1', timeoutMs = 15000) {
@@ -612,6 +613,98 @@ test('End-to-end Auth (No OTP) and Resume CRUD APIs with Origin and Cookies', as
   } finally {
     await new Promise((r) => server.close(r));
     await mongoose.disconnect();
+    if (mongodProc) {
+      mongodProc.kill('SIGTERM');
+      await new Promise((resolve) => {
+        mongodProc.once('exit', resolve);
+        setTimeout(resolve, 2000);
+      });
+    }
+    if (dbDir) {
+      fs.rmSync(dbDir, { recursive: true, force: true });
+    }
+  }
+});
+
+test('Server startup binds immediately, reuses MongoDB connection, and exposes timing/cache/gzip headers', async (t) => {
+  const mongodPath = path.join(os.homedir(), '.cache', 'mongodb-binaries', 'mongod-x64-arch-7.0.24');
+  if (!fs.existsSync(mongodPath) && !process.env.TEST_MONGODB_URI) {
+    t.skip('No local mongod binary or TEST_MONGODB_URI available');
+    return;
+  }
+
+  let mongodProc = null;
+  let dbDir = null;
+  let mongoUri = process.env.TEST_MONGODB_URI;
+
+  if (!mongoUri) {
+    dbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fl-perf-mongod-'));
+    const mongoPort = 27100;
+    mongodProc = spawn(mongodPath, ['--dbpath', dbDir, '--port', String(mongoPort), '--bind_ip', '127.0.0.1'], {
+      stdio: 'ignore',
+    });
+    mongoUri = `mongodb://127.0.0.1:${mongoPort}/fullness_labs_perf_test`;
+    await waitForPort(mongoPort);
+  }
+
+  // Verify singleton reuse on concurrent connectDatabase calls
+  const [connA, connB] = await Promise.all([connectDatabase(mongoUri), connectDatabase(mongoUri)]);
+  assert.equal(connA, connB);
+  assert.equal(connA.readyState, 1);
+  await mongoose.disconnect();
+
+  // Verify server.js boots and answers /api/health rapidly without blocking on DB
+  const apiPort = 4199;
+  const serverStart = Date.now();
+  const backendDir = fs.existsSync(path.resolve('src/server.js'))
+    ? path.resolve('.')
+    : path.resolve('backend');
+  const srvProc = spawn(process.execPath, ['src/server.js'], {
+    cwd: backendDir,
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      PORT: String(apiPort),
+      MONGODB_URI: mongoUri,
+      JWT_SECRET: 'perf-test-jwt-secret-at-least-32-chars',
+      JWT_REFRESH_SECRET: 'perf-test-refresh-secret-at-least-32-chars',
+      CLIENT_ORIGIN: 'https://fullnesslabs.netlify.app',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let srvLogs = '';
+  srvProc.stdout?.on('data', (d) => { srvLogs += d.toString(); });
+  srvProc.stderr?.on('data', (d) => { srvLogs += d.toString(); });
+
+  try {
+    await waitForPort(apiPort, '127.0.0.1', 15000).catch((e) => {
+      throw new Error(`${e.message} (logs: ${srvLogs || 'none'}, exitCode: ${srvProc.exitCode})`);
+    });
+    const firstHealthStart = Date.now();
+    const res1 = await fetch(`http://127.0.0.1:${apiPort}/api/health`);
+    const firstHealthMs = Date.now() - firstHealthStart;
+    const bootMs = Date.now() - serverStart;
+    assert.equal(res1.status, 200);
+    assert.ok(res1.headers.get('server-timing')?.startsWith('app;dur='));
+    assert.ok(bootMs < 15000, `Expected fast server startup, took ${bootMs}ms`);
+
+    const secondStart = Date.now();
+    const tplRes = await fetch(`http://127.0.0.1:${apiPort}/api/templates`, {
+      headers: { 'Accept-Encoding': 'gzip' },
+    });
+    const secondMs = Date.now() - secondStart;
+    assert.equal(tplRes.status, 200);
+    assert.match(tplRes.headers.get('cache-control') || '', /public, max-age=3600/);
+    const tplBody = await tplRes.json();
+    assert.equal(tplBody.success, true);
+    assert.ok(Array.isArray(tplBody.data) && tplBody.data.length >= 6);
+    assert.ok(firstHealthMs < 2000 && secondMs < 1000);
+  } finally {
+    srvProc.kill('SIGTERM');
+    await new Promise((resolve) => {
+      srvProc.once('exit', resolve);
+      setTimeout(resolve, 2000);
+    });
     if (mongodProc) {
       mongodProc.kill('SIGTERM');
       await new Promise((resolve) => {
