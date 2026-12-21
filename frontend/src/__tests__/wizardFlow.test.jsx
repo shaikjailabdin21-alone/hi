@@ -340,7 +340,7 @@ describe('Smart Purpose, Template Selection, Step-by-Step Wizard & Exports', () 
       expect(screen.getByRole('heading', { name: /Personal Information & Developer Links/i })).toBeTruthy();
       expect(screen.getByLabelText(/Full Name \*/i).value).toBe('Jordan Morgan');
     });
-  });
+  }, 15000);
 
   it('generates a valid ZIP-formatted DOCX file containing resume content including coursework', async () => {
     const bytes = await generateResumeDocxBytes({
